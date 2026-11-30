@@ -65,7 +65,8 @@ targets_landscape <- function(cfg) {
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
       targets_terrain(built, cfg$landscape$terrain, web_cue),
       targets_fire(built, cfg$landscape$fire, need_history = reset, age_first = age_first),
-      targets_forest_age(built, cfg$landscape$forest_age, web_cue)
+      targets_forest_age(built, cfg$landscape$forest_age, web_cue),
+      targets_vri_releases(vri_releases(cfg$landscape$species$vri))
     )
   }
   out
@@ -292,6 +293,49 @@ targets_harvest_bc <- function(web_cue = tar_cue()) {
     ),
     tar_target(harvest_history, unique(data.table::rbindlist(harvest_bc_parts)))
   )
+}
+#' @title Targets: VRI releases on the grid
+#' @description For each release in `landscape: species: vri: releases:`, two targets named
+#'   by its year: `vri_polygons_<year>`, its polygons over the template with a margin (see
+#'   [read_vri_release()]), and `vri_grid_<year>`, its polygon-ID raster and polygon table
+#'   (see [vri_release_grid()]). A release's targets depend only on its own source, so adding
+#'   a release builds only that one. Releases are not checked for changes on the web: once
+#'   downloaded, a release is read from the cache.
+#' @param releases data.table from [vri_releases()]; no rows: no targets.
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_vri_releases <- function(releases) {
+  if (!nrow(releases)) {
+    return(list())
+  }
+  list(tarchetypes::tar_map(
+    values = releases[, .(year, source, target_file, layer)],
+    names = 'year',
+    tar_target(
+      vri_polygons,
+      read_vri_release(
+        source,
+        year,
+        template_margin,
+        file.path(landscape_dir, 'species', 'vri', sprintf('vri_%d_polygons.gpkg', year)),
+        target_file,
+        layer,
+        cfg_access$cache
+      ),
+      format = 'file'
+    ),
+    tar_target(
+      vri_grid,
+      vri_release_grid(
+        vri_polygons,
+        year,
+        template_margin,
+        file.path(landscape_dir, 'species', 'vri')
+      ),
+      format = 'file'
+    )
+  ))
 }
 #' @title Targets: yearly land-cover proportions
 #' @description One target per year of the land-cover source (SCANFI v3 or

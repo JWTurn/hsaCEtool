@@ -51,16 +51,26 @@ read_scanfi_species <- function(
 #'   `columns`, and writes them to a GeoPackage. Each polygon lists up to six species
 #'   (`SPECIES_CD_1` to `SPECIES_CD_6`, BC species codes) with their percent of the stand
 #'   (`SPECIES_PCT_1` to `SPECIES_PCT_6`). The polygons are kept whole (not cut at the
-#'   area's edge). A web source is downloaded once into `cache` and read from there.
+#'   area's edge). A web source is downloaded once into `cache` and read from there; the
+#'   address is checked first, so an error page is never saved as the data. Stops, naming
+#'   them, if the layer lacks any of `columns`.
 #' @param sourceFile character. Web address or local path of the VRI file geodatabase,
 #'   zipped (`.gdb.zip`) or not (`.gdb`).
 #' @param area character or SpatVector. The area: a polygon file, or polygons.
 #' @param out_file character. GeoPackage to write.
 #' @param target_file character. For a zipped source, the geodatabase inside the zip (e.g.
-#'   `VEG_COMP_LYR_R1_POLY_2025.gdb`); NULL: the zip's name without `.zip`.
+#'   `VEG_COMP_LYR_R1_POLY_2025.gdb`); NULL: the zip's name without `.zip` if the zip holds
+#'   it, else the zip's only geodatabase (file names inside differ between releases).
 #' @param layer character. Layer in the geodatabase; NULL: its only layer.
-#' @param columns character. Columns to keep.
+#' @param columns character. Columns to keep. The default adds, to the species and percents,
+#'   the land class (`BCLCS_LEVEL_1`, `_2`), crown closure, age (`PROJ_AGE_1`) and the date
+#'   it is projected to (`PROJECTED_DATE`), the photo year (`REFERENCE_YEAR`), where the age
+#'   comes from (`DATA_SOURCE_AGE_CD`) and the BEC zone and subzone (`BEC_ZONE_CODE`,
+#'   `BEC_SUBZONE`).
 #' @param cache character. Folder for the download.
+#' @param release integer or NULL. The release's label (e.g. 2025). For a web address in
+#'   BC's `current/` folder that no longer answers, the file is looked for in the
+#'   `<release>/` folder, where BC moves a release when the next one comes out.
 #' @return `out_file`.
 #' @author Julie W. Turner
 #' @export
@@ -77,21 +87,26 @@ read_vri_species <- function(
     'CROWN_CLOSURE',
     'PROJ_AGE_1',
     'PROJECTED_DATE',
+    'REFERENCE_YEAR',
+    'DATA_SOURCE_AGE_CD',
+    'BEC_ZONE_CODE',
+    'BEC_SUBZONE',
     paste0('SPECIES_CD_', 1:6),
     paste0('SPECIES_PCT_', 1:6)
   ),
-  cache = 'inputs'
+  cache = 'inputs',
+  release = NULL
 ) {
   if (!file.exists(sourceFile)) {
     reproducible::checkPath(cache, create = TRUE)
     dest <- file.path(cache, basename(sourceFile))
     if (!file.exists(dest)) {
-      download_parallel(sourceFile, dest)
+      download_vri(sourceFile, dest, release)
     }
     sourceFile <- dest
   }
   dsn <- if (grepl('\\.zip$', sourceFile)) {
-    paste0('/vsizip/', sourceFile, '/', target_file %||% sub('\\.zip$', '', basename(sourceFile)))
+    paste0('/vsizip/', sourceFile, '/', target_file %||% zip_target(sourceFile))
   } else {
     sourceFile
   }
@@ -113,12 +128,28 @@ read_vri_species <- function(
   }
   info <- sf::st_layers(dsn)
   crs_src <- info$crs[[match(layer, info$name)]]
+  geom <- geometry_column(dsn, layer)
+  have <- names(sf::st_read(
+    dsn,
+    query = sprintf('SELECT * FROM "%s" LIMIT 1', layer),
+    quiet = TRUE
+  ))
+  lacking <- setdiff(columns, have)
+  if (length(lacking)) {
+    stop(
+      'The VRI source ',
+      if (!is.null(release)) paste0('(release ', release, ') '),
+      'lacks the columns: ',
+      paste(lacking, collapse = ', '),
+      call. = FALSE
+    )
+  }
   area <- sf::st_union(sf::st_transform(sf::st_as_sf(area), crs_src))
   vri <- sf::st_read(
     dsn,
     query = sprintf(
       'SELECT %s FROM "%s"',
-      paste(c(columns, geometry_column(dsn, layer)), collapse = ', '),
+      paste(c(columns, geom), collapse = ', '),
       layer
     ),
     wkt_filter = sf::st_as_text(sf::st_as_sfc(sf::st_bbox(area))),
@@ -128,6 +159,36 @@ read_vri_species <- function(
   reproducible::checkPath(dirname(out_file), create = TRUE)
   sf::st_write(vri, out_file, delete_dsn = TRUE, quiet = TRUE)
   out_file
+}
+
+#' @title The data file inside a zip
+#' @description The zip's name without `.zip` if the zip holds a file or folder of that name;
+#'   otherwise the zip's only geodatabase (`.gdb` folder) or, failing that, its only file.
+#' @param zip character. Zip file.
+#' @return character.
+#' @keywords internal
+#' @noRd
+zip_target <- function(zip) {
+  want <- sub('\\.zip$', '', basename(zip))
+  f <- utils::unzip(zip, list = TRUE)$Name
+  top <- unique(sub('/.*', '', f))
+  if (want %in% top) {
+    return(want)
+  }
+  gdb <- top[grepl('\\.gdb$', top)]
+  if (length(gdb) == 1) {
+    return(gdb)
+  }
+  if (length(top) == 1) {
+    return(top)
+  }
+  stop(
+    'Cannot tell which file in ',
+    basename(zip),
+    ' to read; name it with target_file: ',
+    paste(top, collapse = ', '),
+    call. = FALSE
+  )
 }
 
 #' @title The name of a vector layer's geometry column

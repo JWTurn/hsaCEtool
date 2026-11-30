@@ -11,9 +11,11 @@ read_vri_species(
   target_file = NULL,
   layer = NULL,
   columns = c("FEATURE_ID", "BCLCS_LEVEL_1", "BCLCS_LEVEL_2", "CROWN_CLOSURE",
-    "PROJ_AGE_1", "PROJECTED_DATE", paste0("SPECIES_CD_", 1:6), paste0("SPECIES_PCT_",
+    "PROJ_AGE_1", "PROJECTED_DATE", "REFERENCE_YEAR", "DATA_SOURCE_AGE_CD",
+    "BEC_ZONE_CODE", "BEC_SUBZONE", paste0("SPECIES_CD_", 1:6), paste0("SPECIES_PCT_",
     1:6)),
-  cache = "inputs"
+  cache = "inputs",
+  release = NULL
 )
 }
 \arguments{
@@ -25,13 +27,22 @@ zipped (\code{.gdb.zip}) or not (\code{.gdb}).}
 \item{out_file}{character. GeoPackage to write.}
 
 \item{target_file}{character. For a zipped source, the geodatabase inside the zip (e.g.
-\code{VEG_COMP_LYR_R1_POLY_2025.gdb}); NULL: the zip's name without \code{.zip}.}
+\code{VEG_COMP_LYR_R1_POLY_2025.gdb}); NULL: the zip's name without \code{.zip} if the zip holds
+it, else the zip's only geodatabase (file names inside differ between releases).}
 
 \item{layer}{character. Layer in the geodatabase; NULL: its only layer.}
 
-\item{columns}{character. Columns to keep.}
+\item{columns}{character. Columns to keep. The default adds, to the species and percents,
+the land class (\code{BCLCS_LEVEL_1}, \verb{_2}), crown closure, age (\code{PROJ_AGE_1}) and the date
+it is projected to (\code{PROJECTED_DATE}), the photo year (\code{REFERENCE_YEAR}), where the age
+comes from (\code{DATA_SOURCE_AGE_CD}) and the BEC zone and subzone (\code{BEC_ZONE_CODE},
+\code{BEC_SUBZONE}).}
 
 \item{cache}{character. Folder for the download.}
+
+\item{release}{integer or NULL. The release's label (e.g. 2025). For a web address in
+BC's \verb{current/} folder that no longer answers, the file is looked for in the
+\verb{<release>/} folder, where BC moves a release when the next one comes out.}
 }
 \value{
 \code{out_file}.
@@ -42,7 +53,9 @@ the Forest Vegetation Composite Rank 1 Layer) that overlap \code{area}, keeping 
 \code{columns}, and writes them to a GeoPackage. Each polygon lists up to six species
 (\code{SPECIES_CD_1} to \code{SPECIES_CD_6}, BC species codes) with their percent of the stand
 (\code{SPECIES_PCT_1} to \code{SPECIES_PCT_6}). The polygons are kept whole (not cut at the
-area's edge). A web source is downloaded once into \code{cache} and read from there.
+area's edge). A web source is downloaded once into \code{cache} and read from there; the
+address is checked first, so an error page is never saved as the data. Stops, naming
+them, if the layer lacks any of \code{columns}.
 }
 \author{
 Julie W. Turner
