@@ -720,6 +720,24 @@ or harvested (`landscape: harvest: source`) after the map's year gets the years 
 disturbance instead; going back before a map, a cell disturbed in between is
 blank, as its age then is unknown.
 
+### Disturbance events (`landscape: events:`)
+
+Every harvest and fire of each 30 m cell, in one table (`disturbance_events()`,
+from the harvest and fire histories above), for builders that need to know what
+kind of event a cell last had (regrowth differs after harvest and fire) or when
+its next one comes. The yearly harvest and fire layers do not use it: they
+already take each cell's most recent event. `last_event()` gives each cell's
+latest event in or before a year, and its type; `next_event()` gives its first
+event after a year. When a cell burns and is harvested in the same year, the
+fire comes first, so the harvest is the last event.
+
+`salvage_years:` (default `null`) treats a harvest soon after a fire as salvage
+logging: a harvest that many years or less after a fire on the same cell (`0` =
+the same year only) is marked `salvage` in the table but kept, so both the fire
+and the harvest stay on record. `last_event()` and `next_event()` then count it
+as part of the fire: the last event is the fire, marked `salvaged`. With `null`,
+every harvest is its own event.
+
 ### Tree species (`landscape: species:`)
 
 Tree species cover from two sources, each read for an area (e.g. a study area)

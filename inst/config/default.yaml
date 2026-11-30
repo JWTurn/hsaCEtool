@@ -390,6 +390,16 @@ landscape:
     last_year: 2025       # last year of fires in nbac
     recent_years: 2       # years counted as recent for rows without a class
 
+  # Disturbance events: every harvest and fire of each 30 m cell, in one table
+  # (disturbance_events()), for builders that need the kind of a cell's last
+  # event or the year of its next one. A fire and a harvest in the same year:
+  # the fire comes first.
+  events:
+    salvage_years: null   # a harvest this many years or less after a fire on the same cell
+                          # (0 = same year only) counts as salvage logging, part of the fire
+                          # event; the harvest is still kept in the table. null: every harvest
+                          # is its own event
+
   # Forest age: yearly age of forested 30 m cells (build: forest_age), averaged
   # over each cell's forested 30 m cells. Each year uses the latest map at or
   # before it plus the years since (or, before the first map, minus the years).
