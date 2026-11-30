@@ -426,6 +426,10 @@ landscape:
       years: [1985, 1990, 1995, 2000, 2005, 2010, 2015, 2020, 2025]
     vri:
       input: vri_r1          # BC VRI rank 1 layer (zipped file geodatabase)
+      releases: []           # VRI releases put on the 30 m grid (an ID raster and a polygon
+                             # table each), e.g. - {year: 2016, input: vri_r1_2016}; one
+                             # inputs-table row per release. Adding one builds only it
+      asof_lag: 1            # a release labelled R shows the landscape as of R - asof_lag
 
   # Human disturbance: roads, trails, seismic lines, mines, clearings... from one
   # or more sources, each sorted into categories (e.g. paved, unpaved, lfother) by

@@ -753,8 +753,36 @@ to model). Layers on the project's grid built from them are still to come.
 - `vri:` the BC Vegetation Resources Inventory rank 1 layer (`input: vri_r1`):
   polygons with up to six species (BC species codes) and their percent of the
   stand. `read_vri_species()` downloads it once (about 4.2 GB) and keeps the
-  polygons overlapping the area, with only the species, crown closure and age
-  columns.
+  polygons overlapping the area, with only the species, crown closure, age,
+  photo year, age source, BEC zone and land class columns.
+- `vri: releases:` several VRI releases, each put on the 30 m grid once (the
+  template with a margin), for the species and stand age builders to come. Each
+  entry gives the release's year (its label) and an `input:` (a row of the
+  inputs table), or a `url` or `path`; `target_file:` and `layer:` are found
+  from the file if not given. Default: none, so no targets. The package's
+  inputs table has only the newest release (`vri_r1`); add archived ones to
+  the project's inputs table, from BC's dataset folder
+  (`https://pub.data.gov.bc.ca/datasets/02dba161-fdb7-48ae-a4bb-bd6ef017c36d/`,
+  one folder per year from 2002; file names differ between years).
+
+  ```yaml
+  releases:
+    - {year: 2016, input: vri_r1_2016}
+    - {year: 2025, input: vri_r1}
+  ```
+
+  Each release gets two targets named by its year: `vri_polygons_<year>` (its
+  polygons over the area, a GeoPackage) and `vri_grid_<year>` (a raster of
+  polygon IDs, each cell taking the polygon over its centre, and a table of
+  those polygons' attributes as in the release: BC species codes, not yet
+  matched to model species). Adding a release, e.g. a new yearly one, builds
+  only that release. A release is downloaded once into the input cache and not
+  checked for changes on the web. BC keeps the newest release in a `current/`
+  folder and moves it to a folder named by its year when the next comes out; a
+  release whose `current/` address no longer answers is looked for there, and
+  if it is not found the run stops and asks for the new address.
+- `vri: asof_lag:` a release labelled R shows the landscape as of R minus this
+  many years (default 1: a release records almost no harvest from its own year).
 
 ### Terrain (`build: elevation` or `northness`)
 

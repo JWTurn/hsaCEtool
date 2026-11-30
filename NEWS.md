@@ -1,5 +1,21 @@
 # hsaCEtool 0.0.0.9000
 
+- Several BC VRI releases on the 30 m grid: new settings
+  `landscape: species: vri: releases:` (a list of `{year, input}`, default
+  none) and `asof_lag:` (default 1). Each release gets targets
+  `vri_polygons_<year>` (`read_vri_release()`) and `vri_grid_<year>`
+  (`vri_release_grid()`: a polygon-ID raster on the template with a margin and
+  a table of polygon attributes with BC's species codes), so adding a release
+  builds only it. `vri_releases()` checks the list. Archived releases go in
+  the project's inputs table (BC keeps one folder per year from 2002 in the
+  dataset folder). `read_vri_species()` now also keeps the photo year, age
+  source and BEC zone and subzone by default; checks a web address before
+  downloading (so an error page is never saved as the data) and, for BC's
+  `current/` folder, falls back to the release's own year folder; finds the
+  geodatabase inside a zip whose name differs; and stops naming any missing
+  column. New argument `release`. With no releases listed (the default), no
+  targets are added, so existing projects do not rerun.
+
 - New `disturbance_events()`: every harvest and fire of each 30 m cell in one
   table (cell, year, type), from `harvest_history` and `fire_history`, with
   `last_event()` (each cell's latest event up to a year, and its type) and
