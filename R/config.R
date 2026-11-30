@@ -298,7 +298,11 @@ check_config <- function(cfg) {
       'fire_pa',
       'fire_dens',
       'fire_dist',
-      'forest_age'
+      'forest_age',
+      'species_share',
+      'species_share_cell',
+      'species_crown',
+      'species_crown_cell'
     )
     built <- cfg$layers[!is.na(build)]
     bad <- built[!build %in% builds]$name
@@ -409,6 +413,46 @@ check_config <- function(cfg) {
       }
       if (isTRUE(ac$reset_by_disturbance) && !nzchar(cfg$landscape$fire$nbac$url %||% '')) {
         add('landscape: forest_age: reset_by_disturbance needs landscape: fire: nbac')
+      }
+    }
+    spr <- built[startsWith(build, 'species_')]
+    if (nrow(spr)) {
+      sc <- cfg$landscape$species
+      if (!identical(sc$source, 'vri')) {
+        add('layer table: species layers need landscape: species: source: vri')
+      }
+      if (!nzchar(sc$crosswalk %||% '')) {
+        add('layer table: species layers need landscape: species: crosswalk')
+      }
+      if (!length(sc$vri$releases)) {
+        add('layer table: species layers need landscape: species: vri: releases')
+      }
+      bad <- spr[is.na(class) | !nzchar(class)]$name
+      if (length(bad)) {
+        add(
+          'layer table: species layers need a class (model species): ',
+          paste(bad, collapse = ', ')
+        )
+      }
+      bad <- setdiff(names(sc$window_m), as.character(res_ok))
+      if (length(bad)) {
+        add(
+          'landscape: species: window_m has resolutions without a template: ',
+          paste(bad, collapse = ', ')
+        )
+      }
+      if (!nzchar(cfg$landscape$fire$nbac$url %||% '')) {
+        add('layer table: species layers need landscape: fire: nbac')
+      }
+      msg <- tryCatch(
+        {
+          regrowth_years(cfg$landscape$regrowth)
+          NULL
+        },
+        error = conditionMessage
+      )
+      if (!is.null(msg)) {
+        add(msg)
       }
     }
     dr <- built[startsWith(build, 'disturb_')]

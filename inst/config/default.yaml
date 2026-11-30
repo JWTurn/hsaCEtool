@@ -417,10 +417,31 @@ landscape:
       years: [2019]
       zero_is_na: true    # 0 means not forest
 
+  # Regrowth: when a stand regenerating after harvest or fire counts as forest again
+  # (used by the tree species layers). The years to reach a tree cover come from SCANFI
+  # in the BC Southern Mountain caribou area (half the cells reach 25% cover by about 20
+  # years after harvest and 21 after fire); check them for other areas.
+  regrowth:
+    regen_cover_pct: 25   # tree cover (%) at which a stand counts as forest again
+    years_to_cover:       # years to reach each cover, by type of event; regen_cover_pct
+      '25': {harvest: 20, fire: 25}  # needs a row here (stops otherwise)
+    photo_age_margin: 5   # a stand VRI photographed after its last event, more than this many
+                          # years older than the event, is standing forest (an unburned or
+                          # uncut patch), not regenerating
+
   # Tree species: crown closure by species (SCANFI) and species composition (BC VRI),
   # read for an area by read_scanfi_species() and read_vri_species(). Species layers
-  # built from them come later.
+  # (build: species_share, species_share_cell, species_crown, species_crown_cell; class =
+  # model species) come from the VRI releases (build_species_year()): each species' share
+  # of the stand (share) or share x crown closure (crown), 0 in non-treed and regenerating
+  # cells, so harvest lowers them.
   species:
+    source: null           # vri: species layers from the VRI releases below (needed for
+                           # species rows in the layer table)
+    crosswalk: null        # CSV matching VRI species codes to model species (columns code,
+                           # model_species; optional source, bec_zone), a path from the
+                           # folder the pipeline runs in
+    window_m: {}           # moving-window radius (m) by resolution, e.g. {'240': 500}
     scanfi:
       input: scanfi_species  # per-species SCANFI v2 files ({species}: SCANFI names, e.g. ABIE_LAS)
       years: [1985, 1990, 1995, 2000, 2005, 2010, 2015, 2020, 2025]

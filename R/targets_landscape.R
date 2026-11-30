@@ -52,21 +52,28 @@ targets_landscape <- function(cfg) {
     age <- built[build == 'forest_age']
     reset <- nrow(age) > 0 && isTRUE(cfg$landscape$forest_age$reset_by_disturbance)
     age_first <- if (reset) age$first_year
+    # tree species from VRI need both histories too (each cell's last and next event)
+    sp <- built[startsWith(build, 'species_')]
+    need_history <- reset || nrow(sp) > 0
+    if (nrow(sp)) {
+      age_first <- c(age_first, sp$first_year)
+    }
     out <- c(
       out,
       targets_templates(isTRUE(cfg$locations$study_area$extended$freeze)),
       targets_harvest(
         built,
         web_cue,
-        need_history = reset,
+        need_history = need_history,
         source = cfg$landscape$harvest$source %||% 'canlad'
       ),
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
       targets_terrain(built, cfg$landscape$terrain, web_cue),
-      targets_fire(built, cfg$landscape$fire, need_history = reset, age_first = age_first),
+      targets_fire(built, cfg$landscape$fire, need_history = need_history, age_first = age_first),
       targets_forest_age(built, cfg$landscape$forest_age, web_cue),
-      targets_vri_releases(vri_releases(cfg$landscape$species$vri))
+      targets_vri_releases(vri_releases(cfg$landscape$species$vri)),
+      targets_species(built, cfg)
     )
   }
   out
@@ -336,6 +343,74 @@ targets_vri_releases <- function(releases) {
       format = 'file'
     )
   ))
+}
+#' @title Targets: yearly tree species layers from VRI releases
+#' @description With species rows in the layer table (`species_share`, `species_share_cell`,
+#'   `species_crown`, `species_crown_cell`; `class` = model species): the settings
+#'   (`cfg_species`, `cfg_regrowth`, `cfg_events`), the species crosswalk file, the table of
+#'   each cell's harvests and fires (`disturb_events`, see [disturbance_events()]), then one
+#'   target per year building every species, value and resolution asked for (see
+#'   [build_species_year()]), and one `layer_files_<name>` per row.
+#' @param built data.table. The layer-table rows with a `build`.
+#' @param cfg named list. All settings.
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_species <- function(built, cfg) {
+  rows <- built[startsWith(build, 'species_')]
+  if (nrow(rows) == 0) {
+    return(list())
+  }
+  rel <- vri_releases(cfg$landscape$species$vri)
+  grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', rel$year), as.symbol)))
+  out <- list(
+    tar_target(cfg_species, cfg$landscape$species[c('source', 'window_m')]),
+    tar_target(cfg_regrowth, cfg$landscape$regrowth),
+    tar_target(cfg_events, cfg$landscape$events),
+    tar_target_raw('species_crosswalk_file', cfg$landscape$species$crosswalk, format = 'file'),
+    tar_target(
+      disturb_events,
+      disturbance_events(harvest_history, fire_history, cfg_events$salvage_years)
+    ),
+    tar_target_raw('species_years', years_call(rows)),
+    tar_target_raw(
+      'species_files',
+      substitute(
+        build_species_year(
+          GRIDS,
+          ASOF,
+          species_years,
+          disturb_events,
+          species_crosswalk_file,
+          SPECIES,
+          cfg_regrowth,
+          RES,
+          cfg_species$window_m,
+          templates,
+          file.path(landscape_dir, 'species', cfg_species$source),
+          margin = template_margin
+        ),
+        list(
+          GRIDS = grids,
+          ASOF = rel$asof,
+          SPECIES = sort(unique(rows$class)),
+          RES = sort(unique(rows$resolution))
+        )
+      ),
+      pattern = quote(map(species_years)),
+      format = 'file'
+    )
+  )
+  # a windowed row at a resolution without a moving window uses the cell values
+  windows <- names(Filter(function(w) !is.null(w) && w > 0, cfg$landscape$species$window_m))
+  prefix <- function(i) {
+    b <- rows$build[i]
+    if (!endsWith(b, '_cell') && !as.character(rows$resolution[i]) %in% windows) {
+      b <- paste0(b, '_cell')
+    }
+    paste0(b, '_', rows$class[i])
+  }
+  c(out, pick_targets(rows, 'species_files', prefix))
 }
 #' @title Targets: yearly land-cover proportions
 #' @description One target per year of the land-cover source (SCANFI v3 or
