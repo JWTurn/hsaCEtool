@@ -1,5 +1,15 @@
 # hsaCEtool 0.0.0.9000
 
+- New `disturbance_events()`: every harvest and fire of each 30 m cell in one
+  table (cell, year, type), from `harvest_history` and `fire_history`, with
+  `last_event()` (each cell's latest event up to a year, and its type) and
+  `next_event()` (its first event after a year). A fire and a harvest in the
+  same year: the fire comes first. New setting
+  `landscape: events: salvage_years:` (default `null`) marks a harvest soon
+  after a fire as salvage logging, kept in the table but counted as part of
+  the fire. For the coming VRI species and age builders; no target uses it
+  yet, so existing projects do not rerun.
+
 - New harvest source `landscape: harvest: source: bc_cutblocks`: BC's
   Harvested Areas of BC (Consolidated Cutblocks), read once from the BC Data
   Catalogue with `bcdata` (added to Suggests) and put onto the grid one year at
