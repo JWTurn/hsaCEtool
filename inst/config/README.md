@@ -662,10 +662,18 @@ projects can share, like `reproducible.inputPaths`).
 
 ### Harvest (`build: harvest_*`)
 
-Built from the Canada Landsat Disturbance maps (CanLaD, 30 m): the 1965-1984
-maps (disturbance type 3 = harvest, with the year from the matching year map)
-and the annual maps from 1985 (value 2 = harvesting). Settings are under
-`landscape: harvest:`. "Recent" harvest means the last `recent_years` years,
+Built, by default (`landscape: harvest: source: canlad`), from the Canada
+Landsat Disturbance maps (CanLaD, 30 m): the 1965-1984 maps (disturbance type
+3 = harvest, with the year from the matching year map) and the annual maps from
+1985 (value 2 = harvesting). In British Columbia, `source: bc_cutblocks` uses
+BC's Harvested Areas of BC (Consolidated Cutblocks) instead: cutblock polygons
+read once from the BC Data Catalogue with the `bcdata` package (install it
+first), each with its harvest year (`bc_cutblocks: year_column`). A 30 m cell
+is harvested when its centre is inside a cutblock; every harvest of a cell is
+kept, as with CanLaD. The record's last-modified date is checked on each run
+(unless `run: check_web_files: false`), so a new release reads the cutblocks
+again. The harvest layers below, and forest age resets, then use whichever
+source is chosen. Settings are under `landscape: harvest:`. "Recent" harvest means the last `recent_years` years,
 that year included (default 2). A `harvest_pa`, `harvest_dens` or
 `harvest_dist` row can give its own number of years in its `class` column (e.g.
 `10`), so several windows can be built side by side.
@@ -708,7 +716,7 @@ or `ntems` (NTEMS: 2019 only, as in NMC_CEtool). Each year uses the latest map
 at or before it plus the years since; years before the first map use it minus
 the years before (stands then younger than 0 are blank). With
 `reset_by_disturbance: true` (default), a forested 30 m cell burned (NBAC/NFDB)
-or harvested (CanLaD) after the map's year gets the years since that
+or harvested (`landscape: harvest: source`) after the map's year gets the years since that
 disturbance instead; going back before a map, a cell disturbed in between is
 blank, as its age then is unknown.
 

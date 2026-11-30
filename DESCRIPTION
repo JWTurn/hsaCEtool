@@ -39,6 +39,7 @@ Imports:
     utils,
     yaml
 Suggests:
+    bcdata,
     crew,
     keyring,
     move2,
