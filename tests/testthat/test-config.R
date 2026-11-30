@@ -192,3 +192,17 @@ test_that('study_area: add needs a path or url, and is not used with study_area:
   )
   expect_error(read_config('BAD3', config_dir = dir), 'give one of a path, a url or a target')
 })
+
+test_that('check_config: species layers need VRI releases, a crosswalk and regrowth years', {
+  cfg <- test_config()
+  sp <- data.table::copy(cfg$layers)
+  sp[, `:=`(name = 'fir', build = 'species_share', class = NA_character_)]
+  cfg$layers <- sp
+  cfg$landscape$regrowth$regen_cover_pct <- 15
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'species: source: vri')
+  expect_match(err, 'species: crosswalk')
+  expect_match(err, 'vri: releases')
+  expect_match(err, 'need a class \\(model species\\): fir')
+  expect_match(err, 'no entry for regen_cover_pct 15')
+})
