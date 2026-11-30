@@ -292,8 +292,10 @@ landscape:
   # far beyond the template, so that a road just outside it is not missed
   distance_margin_m: 10000
 
-  # Harvest: Canada Landsat Disturbance (CanLaD) 1965-1984 and annual maps from 1985
+  # Harvest: Canada Landsat Disturbance (CanLaD) 1965-1984 and annual maps from 1985,
+  # or BC's Consolidated Cutblocks (source: bc_cutblocks, BC only; needs bcdata)
   harvest:
+    source: canlad        # canlad or bc_cutblocks
     recent_years: 2       # harvest this many years back (that year included) counts as recent,
                           # for presence (pa), density (dens) and distance (dist)
     canlad_annual:
@@ -305,6 +307,9 @@ landscape:
       type_input: canlad_1965_1984_type   # in the inputs table (or type_url: a url)
       year_input: canlad_1965_1984_year   # (or year_url)
       code: 3             # type value meaning harvest (3 = harvest)
+    bc_cutblocks:         # used with source: bc_cutblocks
+      input: bc_cutblocks # in the inputs table (BC Data Catalogue record)
+      year_column: HARVEST_START_YEAR_CALENDAR  # column holding the harvest year
 
   # Land cover: yearly proportion of each class (build: landcover / landcover_cell).
   # Classes are kept as in the source, to be combined later in a biologically

@@ -41,7 +41,13 @@ targets_config <- function(cfg) {
     tar_target(cfg_tracks, cfg$tracks),
     tar_target(cfg_template, cfg$landscape$template),
     tar_target(cfg_margin, cfg$landscape$distance_margin_m %||% 0),
-    tar_target(cfg_harvest, cfg$landscape$harvest),
+    # the harvest source and the BC cutblock settings are left out of cfg_harvest,
+    # so projects using CanLaD do not rerun when they are added
+    tar_target(
+      cfg_harvest,
+      cfg$landscape$harvest[setdiff(names(cfg$landscape$harvest), c('source', 'bc_cutblocks'))]
+    ),
+    tar_target(cfg_harvest_bc, cfg$landscape$harvest$bc_cutblocks),
     tar_target(cfg_landcover, cfg$landscape$landcover),
     tar_target(cfg_terrain, cfg$landscape$terrain),
     tar_target(cfg_fire, cfg$landscape$fire),

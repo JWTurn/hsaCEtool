@@ -55,7 +55,12 @@ targets_landscape <- function(cfg) {
     out <- c(
       out,
       targets_templates(isTRUE(cfg$locations$study_area$extended$freeze)),
-      targets_harvest(built, web_cue, need_history = reset),
+      targets_harvest(
+        built,
+        web_cue,
+        need_history = reset,
+        source = cfg$landscape$harvest$source %||% 'canlad'
+      ),
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
       targets_terrain(built, cfg$landscape$terrain, web_cue),
@@ -101,10 +106,13 @@ targets_templates <- function(freeze = FALSE) {
     )
   )
 }
-#' @title Targets: harvest history from CanLaD and the harvest layers
-#' @description One target per CanLaD annual map (each tracked by its web
-#'   address, so a re-released year reruns only that year), one for the
-#'   1965-1984 maps, the combined harvest history, then for each harvest
+#' @title Targets: harvest history from CanLaD or BC cutblocks, and the harvest layers
+#' @description With `source` "canlad": one target per CanLaD annual map (each
+#'   tracked by its web address, so a re-released year reruns only that year),
+#'   one for the 1965-1984 maps. With "bc_cutblocks": the record's
+#'   last-modified date, the cutblocks read once (see [download_bc_cutblocks()]),
+#'   and one target per harvest year putting them on the grid. Then the
+#'   combined harvest history, and for each harvest
 #'   metric (year, pa, dens, dist) one target per output year building every
 #'   resolution asked for, and one `layer_files_<name>` per layer-table row.
 #'   A `harvest_pa`, `harvest_dens` or `harvest_dist` row with a `class` uses
@@ -113,58 +121,23 @@ targets_templates <- function(freeze = FALSE) {
 #' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
 #' @param need_history logical. Make the harvest history even without harvest
 #'   rows (forest age uses it).
+#' @param source character. `landscape: harvest: source`: "canlad" (default) or
+#'   "bc_cutblocks".
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_harvest <- function(built, web_cue = tar_cue(), need_history = FALSE) {
+targets_harvest <- function(
+  built,
+  web_cue = tar_cue(),
+  need_history = FALSE,
+  source = 'canlad'
+) {
   harv <- built[startsWith(build, 'harvest_')]
   if (nrow(harv) == 0 && !need_history) {
     return(list())
   }
-  out <- list(
-    tar_target(
-      canlad_years,
-      seq(cfg_harvest$canlad_annual$first_year, cfg_harvest$canlad_annual$last_year)
-    ),
-    tar_target(
-      canlad_annual_file,
-      fill_year(cfg_harvest$canlad_annual$url, canlad_years),
-      pattern = map(canlad_years),
-      format = 'url',
-      cue = web_cue
-    ),
-    tar_target(
-      harvest_annual,
-      canlad_annual_harvest(
-        canlad_annual_file,
-        canlad_years,
-        template_margin,
-        cfg_harvest$canlad_annual$code,
-        cfg_access$access,
-        cfg_access$cache
-      ),
-      pattern = map(canlad_annual_file, canlad_years),
-      iteration = 'list'
-    ),
-    tar_target(
-      canlad_old_files,
-      c(cfg_harvest$canlad_old$type_url, cfg_harvest$canlad_old$year_url),
-      format = 'url',
-      cue = web_cue
-    ),
-    tar_target(
-      harvest_old,
-      canlad_old_harvest(
-        canlad_old_files[1],
-        canlad_old_files[2],
-        template_margin,
-        cfg_harvest$canlad_old$code,
-        cfg_access$access,
-        cfg_access$cache
-      )
-    ),
-    tar_target(harvest_history, unique(data.table::rbindlist(c(list(harvest_old), harvest_annual))))
-  )
+  source <- match.arg(source, c('canlad', 'bc_cutblocks'))
+  out <- if (source == 'canlad') targets_harvest_canlad(web_cue) else targets_harvest_bc(web_cue)
   # rows with a window (class) of their own get their own targets and file names
   harv[, key := fifelse(is.na(class) | build == 'harvest_year', build, paste0(build, '_w', class))]
   for (k in unique(harv$key)) {
@@ -227,6 +200,98 @@ targets_harvest <- function(built, web_cue = tar_cue(), need_history = FALSE) {
     out <- c(out, pick_targets(rows, files_nm, function(i) prefix))
   }
   out
+}
+#' @title Targets: harvest history from CanLaD
+#' @description The CanLaD annual maps and 1965-1984 maps, and `harvest_history`
+#'   from them. Target names and commands are those used before the BC cutblock
+#'   source was added, so existing projects do not rerun.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_harvest_canlad <- function(web_cue = tar_cue()) {
+  list(
+    tar_target(
+      canlad_years,
+      seq(cfg_harvest$canlad_annual$first_year, cfg_harvest$canlad_annual$last_year)
+    ),
+    tar_target(
+      canlad_annual_file,
+      fill_year(cfg_harvest$canlad_annual$url, canlad_years),
+      pattern = map(canlad_years),
+      format = 'url',
+      cue = web_cue
+    ),
+    tar_target(
+      harvest_annual,
+      canlad_annual_harvest(
+        canlad_annual_file,
+        canlad_years,
+        template_margin,
+        cfg_harvest$canlad_annual$code,
+        cfg_access$access,
+        cfg_access$cache
+      ),
+      pattern = map(canlad_annual_file, canlad_years),
+      iteration = 'list'
+    ),
+    tar_target(
+      canlad_old_files,
+      c(cfg_harvest$canlad_old$type_url, cfg_harvest$canlad_old$year_url),
+      format = 'url',
+      cue = web_cue
+    ),
+    tar_target(
+      harvest_old,
+      canlad_old_harvest(
+        canlad_old_files[1],
+        canlad_old_files[2],
+        template_margin,
+        cfg_harvest$canlad_old$code,
+        cfg_access$access,
+        cfg_access$cache
+      )
+    ),
+    tar_target(harvest_history, unique(data.table::rbindlist(c(list(harvest_old), harvest_annual))))
+  )
+}
+#' @title Targets: harvest history from BC cutblocks
+#' @description The record's last-modified date (checked on every run unless
+#'   `run: check_web_files` is false), the cutblocks read once over the template
+#'   with a margin, one target per harvest year putting them on the grid, and
+#'   `harvest_history` from those, in the same form as from CanLaD.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_harvest_bc <- function(web_cue = tar_cue()) {
+  list(
+    tar_target(
+      harvest_bc_modified,
+      bc_record_modified(cfg_harvest_bc$url),
+      cue = tar_cue(mode = if (isTRUE(web_cue$file)) 'always' else 'thorough')
+    ),
+    tar_target(
+      harvest_bc_blocks,
+      download_bc_cutblocks(
+        cfg_harvest_bc$url,
+        template_margin,
+        cfg_project$crs,
+        file.path(landscape_dir, 'harvest', 'cutblocks.gpkg'),
+        cfg_harvest_bc$year_column %||% 'HARVEST_START_YEAR_CALENDAR',
+        modified = harvest_bc_modified
+      ),
+      format = 'file'
+    ),
+    tar_target(harvest_bc_years, cutblock_years(harvest_bc_blocks)),
+    tar_target(
+      harvest_bc_parts,
+      cutblock_cells(harvest_bc_blocks, harvest_bc_years, template_margin),
+      pattern = map(harvest_bc_years),
+      iteration = 'list'
+    ),
+    tar_target(harvest_history, unique(data.table::rbindlist(harvest_bc_parts)))
+  )
 }
 #' @title Targets: yearly land-cover proportions
 #' @description One target per year of the land-cover source (SCANFI v3 or

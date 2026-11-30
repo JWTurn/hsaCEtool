@@ -1,5 +1,14 @@
 # hsaCEtool 0.0.0.9000
 
+- New harvest source `landscape: harvest: source: bc_cutblocks`: BC's
+  Harvested Areas of BC (Consolidated Cutblocks), read once from the BC Data
+  Catalogue with `bcdata` (added to Suggests) and put onto the grid one year at
+  a time (`download_bc_cutblocks()`, `prep_cutblock_polygons()`,
+  `cutblock_years()`, `cutblock_cells()`, `bc_record_modified()`). It gives the
+  same `harvest_history` as CanLaD, so the harvest layers and forest age resets
+  use it unchanged. CanLaD stays the default; its targets are unchanged, and
+  `cfg_harvest` leaves out the new settings, so existing projects do not rerun.
+
 - New model setting `fit: cluster`, for models fitted on an HPC cluster
   (#16). The model's table is exported (as with `export: true`); target
   `model_fit_<name>_files` (`cluster_fit_files()`) waits for `<name>_fit.rds`
