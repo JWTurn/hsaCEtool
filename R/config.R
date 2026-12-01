@@ -325,6 +325,31 @@ check_config <- function(cfg) {
         paste(bad, collapse = ', ')
       )
     }
+    # builders that average their coarser layers from their finest one need each
+    # coarser resolution to be a whole multiple of it (e.g. 90 m species cells
+    # cannot make 1200 m cells: 13.3 across); otherwise the build fails late
+    groups <- list(
+      species = startsWith(built$build, 'species_'),
+      landcover = built$build %in% c('landcover', 'landcover_cell'),
+      forest_age = built$build %in% 'forest_age'
+    )
+    for (g in names(groups)) {
+      res <- sort(unique(as.numeric(built$resolution[groups[[g]]])))
+      bad <- res[abs(res / res[1] - round(res / res[1])) > 1e-9]
+      if (length(bad)) {
+        add(
+          'layer table: ',
+          g,
+          ' layers at ',
+          paste(bad, collapse = ', '),
+          ' m are not whole multiples of the finest ',
+          g,
+          ' layer (',
+          res[1],
+          ' m), which they are averaged from'
+        )
+      }
+    }
     lc <- built[build %in% c('landcover', 'landcover_cell')]
     if (nrow(lc)) {
       lcs <- cfg$landscape$landcover

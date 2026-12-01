@@ -1,5 +1,13 @@
 # hsaCEtool 0.0.0.9000
 
+- `check_config()` now stops, when the settings are read, if a species,
+  land-cover or forest-age layer is not a whole multiple of the finest layer of
+  the same kind: these builders average their coarser layers from the finest
+  one, so e.g. 90 m species cells cannot make 1200 m cells (13.3 across). Before,
+  the build failed late, inside `terra::mask()` ("extents do not match"), after
+  the finest layers were built. Settings that already worked are unaffected,
+  so nothing reruns.
+
 - Several BC VRI releases on the 30 m grid: new settings
   `landscape: species: vri: releases:` (a list of `{year, input}`, default
   none) and `asof_lag:` (default 1). Each release gets targets

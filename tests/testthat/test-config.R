@@ -206,3 +206,25 @@ test_that('check_config: species layers need VRI releases, a crosswalk and regro
   expect_match(err, 'need a class \\(model species\\): fir')
   expect_match(err, 'no entry for regen_cover_pct 15')
 })
+
+test_that('check_config: coarser species layers must be whole multiples of the finest', {
+  cfg <- test_config()
+  cfg$landscape$template$factors <- list(3, 40, 45, 160)
+  sp <- data.table::data.table(
+    name = paste0('share_fir_', c(90, 1200, 1350, 4800)),
+    resolution = c(90L, 1200L, 1350L, 4800L),
+    build = 'species_share',
+    class = 'Abie_las'
+  )
+  cfg$layers <- data.table::rbindlist(list(cfg$layers, sp), fill = TRUE)
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(
+    err,
+    'species layers at 1200, 4800 m are not whole multiples of the finest species layer \\(90 m\\)'
+  )
+  expect_no_match(err, 'landcover layers at|forest_age layers at')
+  # whole multiples pass this check
+  cfg$layers <- cfg$layers[!resolution %in% c(1200L, 4800L)]
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_no_match(err, 'not whole multiples')
+})
