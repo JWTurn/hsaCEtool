@@ -228,3 +228,39 @@ test_that('check_config: coarser species layers must be whole multiples of the f
   err <- tryCatch(check_config(cfg), error = conditionMessage)
   expect_no_match(err, 'not whole multiples')
 })
+
+test_that('check_config: fire severity layers need CanLaBS sources and moderate below high', {
+  cfg <- test_config()
+  res <- cfg$landscape$template$base_res * unlist(cfg$landscape$template$factors)[1]
+  sev <- data.table::data.table(
+    name = c('sev_d', 'sev_h'),
+    resolution = res,
+    build = c('severity_dnbr', 'severity_high'),
+    first_year = 2016L,
+    last_year = c(2018L, 2030L)
+  )
+  cfg$layers <- data.table::rbindlist(list(cfg$layers, sev), fill = TRUE)
+  check <- function(cfg) {
+    tryCatch(
+      {
+        check_config(cfg)
+        ''
+      },
+      error = conditionMessage
+    )
+  }
+  expect_no_match(check(cfg), 'fire_severity: (dnbr|fire_year) needs')
+  expect_match(check(cfg), 'fire severity layers go to 2024 only.*sev_h')
+  cfg$layers[name == 'sev_h', last_year := 2018L]
+  expect_no_match(check(cfg), 'fire_severity')
+  # a path instead of a url is fine; neither is not
+  cfg$landscape$fire_severity$dnbr <- list(path = 'canlabs.tif')
+  expect_no_match(check(cfg), 'fire_severity')
+  cfg$landscape$fire_severity$fire_year <- list()
+  expect_match(check(cfg), 'fire_severity: fire_year needs a url or a path')
+  cfg$landscape$fire_severity$fire_year <- list(path = 'year.tif')
+  cfg$landscape$fire_severity$moderate <- 700
+  expect_match(check(cfg), 'moderate below high')
+  cfg$landscape$fire_severity$first_year <- NULL
+  expect_match(check(cfg), 'first_year must be a year')
+})
