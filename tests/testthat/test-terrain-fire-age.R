@@ -378,6 +378,20 @@ test_that('fire severity: dNBR of each cell\'s last fire, unknown when CanLaBS d
   expect_equal(d16[cl][[1]], c(700, 400, NA, 100)) # 2010 fire: CanLaBS has the 2019 one
   expect_equal(terra::rast(f16[2])[cl][[1]], c(1, 0, 0, 0))
   expect_equal(terra::rast(f16[3])[cl][[1]], c(0, 1, 0, 0))
+  # the 2010 fire's severity is unknown; so is a burned cell with no CanLaBS value
+  u16 <- build_fire_severity_year(history, fd, fyr, 'unknown', 30, 2016L, Inf, tf, out)
+  expect_equal(terra::rast(u16)[cl][[1]], c(0, 0, 1, 0))
+  nov <- terra::cells(fine)[300]
+  h2 <- rbind(history, data.table::data.table(cell = nov, year = 2015L))
+  u2 <- terra::rast(build_fire_severity_year(h2, fd, fyr, 'unknown', 30, 2016L, Inf, tf, out))
+  expect_equal(u2[nov][[1]], 1)
+  # a fire before 1985 (the first year CanLaBS covers) counts as before, not unknown
+  old <- terra::cells(fine)[400]
+  h3 <- rbind(history, data.table::data.table(cell = old, year = 1980L))
+  b3 <- build_fire_severity_year(h3, fd, fyr, c('unknown', 'before'), 30, 2016L, Inf, tf, out)
+  expect_equal(terra::rast(b3[1])[old][[1]], 0)
+  expect_equal(terra::rast(b3[2])[old][[1]], 1)
+  expect_equal(terra::rast(b3[2])[cl][[1]], c(0, 0, 0, 0))
   # in 2020 the third cell's last fire is the 2019 one
   f20 <- build_fire_severity_year(history, fd, fyr, 'high', c(30, 120), 2020L, Inf, tf, out)
   expect_equal(terra::rast(f20[1])[cl][[1]], c(1, 0, 1, 0))

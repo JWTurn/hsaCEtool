@@ -17,7 +17,8 @@ build_fire_severity_year(
   prefix = "fire_severity",
   high = 568,
   moderate = 311,
-  margin = NULL
+  margin = NULL,
+  first_year = 1985
 )
 }
 \arguments{
@@ -28,7 +29,7 @@ history (see \code{\link[=fire_cells]{fire_cells()}}).}
 
 \item{year_map}{character. CanLaBS fire year on the finest template.}
 
-\item{metrics}{character. Any of "dnbr", "high", "moderate".}
+\item{metrics}{character. Any of "dnbr", "high", "moderate", "unknown", "before".}
 
 \item{resolutions}{numeric. Cell sizes (m) to build; each needs a template.}
 
@@ -48,6 +49,9 @@ history (see \code{\link[=fire_cells]{fire_cells()}}).}
 
 \item{margin}{character. The template with a margin, which \code{history}'s cell
 numbers refer to (NULL if they refer to the finest template).}
+
+\item{first_year}{integer. First fire year CanLaBS covers; earlier fires have
+no severity data.}
 }
 \value{
 character. Files written, named \verb{<prefix>_<metric>_<res>m_<year>.tif}.
@@ -60,8 +64,13 @@ year matches (otherwise the severity is unknown). Then, for each resolution:
 \item \code{dnbr}: mean dNBR of the burned cells with a known severity (NA where
 there are none);
 \item \code{high}: share of the cell's 30 m cells burned at \code{high} dNBR or more;
-\item \code{moderate}: share burned at \code{moderate} dNBR or more but below \code{high}.
-Shares count cells of unknown severity as neither.
+\item \code{moderate}: share burned at \code{moderate} dNBR or more but below \code{high};
+\item \code{unknown}: share burned in or after \code{first_year} with unknown severity
+(no CanLaBS value, or CanLaBS describes a later fire of the cell);
+\item \code{before}: share whose fire was before \code{first_year}, the first year
+CanLaBS covers (no severity data).
+\code{high} and \code{moderate} count cells of unknown severity, or burned before
+\code{first_year}, as neither.
 }
 }
 \author{

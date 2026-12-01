@@ -302,6 +302,8 @@ check_config <- function(cfg) {
       'severity_dnbr',
       'severity_high',
       'severity_moderate',
+      'severity_unknown',
+      'severity_before',
       'species_share',
       'species_share_cell',
       'species_crown',
@@ -437,6 +439,9 @@ check_config <- function(cfg) {
         if (!nzchar(sc[[k]]$url %||% '') && !nzchar(sc[[k]]$path %||% '')) {
           add('landscape: fire_severity: ', k, ' needs a url or a path (CanLaBS)')
         }
+      }
+      if (!is.numeric(sc$first_year) || length(sc$first_year) != 1) {
+        add('landscape: fire_severity: first_year must be a year (e.g. 1985)')
       }
       if (!is.numeric(sc$high) || !is.numeric(sc$moderate) || sc$moderate >= sc$high) {
         add('landscape: fire_severity: moderate and high must be numbers, moderate below high')

@@ -48,13 +48,18 @@ prep_fire_severity_map <- function(
 #'   - `dnbr`: mean dNBR of the burned cells with a known severity (NA where
 #'     there are none);
 #'   - `high`: share of the cell's 30 m cells burned at `high` dNBR or more;
-#'   - `moderate`: share burned at `moderate` dNBR or more but below `high`.
-#'   Shares count cells of unknown severity as neither.
+#'   - `moderate`: share burned at `moderate` dNBR or more but below `high`;
+#'   - `unknown`: share burned in or after `first_year` with unknown severity
+#'     (no CanLaBS value, or CanLaBS describes a later fire of the cell);
+#'   - `before`: share whose fire was before `first_year`, the first year
+#'     CanLaBS covers (no severity data).
+#'   `high` and `moderate` count cells of unknown severity, or burned before
+#'   `first_year`, as neither.
 #' @param history data.table. Columns `cell` (in `margin`) and `year`: fire
 #'   history (see [fire_cells()]).
 #' @param dnbr_map character. dNBR on the finest template ([prep_fire_severity_map()]).
 #' @param year_map character. CanLaBS fire year on the finest template.
-#' @param metrics character. Any of "dnbr", "high", "moderate".
+#' @param metrics character. Any of "dnbr", "high", "moderate", "unknown", "before".
 #' @param resolutions numeric. Cell sizes (m) to build; each needs a template.
 #' @param year integer. Year to build.
 #' @param recent_years numeric. Count fires in the past this many years (Inf: any).
@@ -65,6 +70,8 @@ prep_fire_severity_map <- function(
 #' @param moderate numeric. dNBR from which a cell counts as burned at moderate severity.
 #' @param margin character. The template with a margin, which `history`'s cell
 #'   numbers refer to (NULL if they refer to the finest template).
+#' @param first_year integer. First fire year CanLaBS covers; earlier fires have
+#'   no severity data.
 #' @return character. Files written, named `<prefix>_<metric>_<res>m_<year>.tif`.
 #' @author Julie W. Turner
 #' @export
@@ -81,9 +88,14 @@ build_fire_severity_year <- function(
   prefix = 'fire_severity',
   high = 568,
   moderate = 311,
-  margin = NULL
+  margin = NULL,
+  first_year = 1985
 ) {
-  metrics <- match.arg(metrics, c('dnbr', 'high', 'moderate'), several.ok = TRUE)
+  metrics <- match.arg(
+    metrics,
+    c('dnbr', 'high', 'moderate', 'unknown', 'before'),
+    several.ok = TRUE
+  )
   reproducible::checkPath(out_dir, create = TRUE)
   yr <- as.integer(year)
   fine <- terra::rast(templates[1])
@@ -108,7 +120,7 @@ build_fire_severity_year <- function(
     h[, dnbr := as.numeric(terra::extract(terra::rast(dnbr_map), fcell)[[1]])]
     h[, map_year := as.integer(terra::extract(terra::rast(year_map), fcell)[[1]])]
     # the dNBR is for CanLaBS's fire: unknown when that is not this cell's fire
-    h[is.na(map_year) | map_year != year, dnbr := NA_real_]
+    h[is.na(map_year) | map_year != year | year < first_year, dnbr := NA_real_]
   }
   gdal_opts <- c('COMPRESS=DEFLATE', 'TILED=YES')
   files <- character()
@@ -122,6 +134,13 @@ build_fire_severity_year <- function(
       if (m == 'dnbr') {
         a <- h[!is.na(dnbr), .(v = mean(dnbr)), by = cid]
         v[a$cid] <- a$v
+      } else if (m %in% c('unknown', 'before')) {
+        a <- if (m == 'unknown') {
+          h[is.na(dnbr) & year >= first_year, .(k = .N), by = cid]
+        } else {
+          h[year < first_year, .(k = .N), by = cid]
+        }
+        v[a$cid] <- a$k / n[a$cid]
       } else {
         lo <- if (m == 'high') high else moderate
         hi <- if (m == 'high') Inf else high

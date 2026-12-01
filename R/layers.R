@@ -105,7 +105,9 @@ read_layers <- function(file) {
       'fire_dist',
       'severity_dnbr',
       'severity_high',
-      'severity_moderate'
+      'severity_moderate',
+      'severity_unknown',
+      'severity_before'
     )
   bad_win <- windowed & !is.na(layers$class) & !grepl('^[1-9][0-9]*$', layers$class %||% '')
   add(bad_win, 'class (years counted as recent) must be a whole number above 0')

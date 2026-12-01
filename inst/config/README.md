@@ -723,11 +723,25 @@ NBAC is needed too. Settings are under `landscape: fire_severity:`.
 | `severity_dnbr` | The mean dNBR of its burned 30 m cells of known severity. Blank where none burned, or none has a known severity |
 | `severity_high` | The proportion of its 30 m cells burned at high severity (dNBR at least `high`, default 568) |
 | `severity_moderate` | The proportion of its 30 m cells burned at moderate severity (dNBR at least `moderate`, default 311, and below `high`) |
+| `severity_unknown` | The proportion of its 30 m cells burned in or after `first_year` (1985) whose severity is unknown (see below). Use it to see how much is missing before deciding how to handle it |
+| `severity_before` | The proportion of its 30 m cells whose fire was before `first_year`, which CanLaBS does not cover (no severity data) |
 
 Each uses every 30 m cell's most recent fire up to the layer's year. A row's
 `class` (e.g. `5`) counts only fires in the past that many years, that year
 included; blank uses the most recent fire whenever it was. Add a row for each
-window wanted.
+window wanted. A window that starts in or after `first_year` has no fires
+before it, so `severity_before` is then always 0.
+
+How these can enter a model, as in published caribou studies:
+
+- As classes, with unburned forest as the reference: the proportions above,
+  which are 0 where nothing burned. Palm et al. 2022 (Ecol. Appl. 32:e2549)
+  used unburned residual, low and high severity, and old burns with no severity
+  data (like `severity_before`); Konkolics et al. 2021 (J. Wildl. Manage.
+  85:1685-1698) split burns into burned and unburned residual patches.
+- As a continuous value within burns only: `severity_dnbr`, which is blank
+  outside burns. Palm et al. 2022 drew the available points inside the same
+  burn as each used point, so unburned areas needed no severity value.
 
 Choices under `landscape: fire_severity:`:
 
@@ -739,19 +753,24 @@ Choices under `landscape: fire_severity:`:
   classes of Soverel et al. 2011 (Int. J. Wildland Fire 20:518-531: 471 plots
   measured on the ground, 10 fires in western Canada, the same kind of dNBR).
   CanLaBS itself gives no classes and leaves them to users with field data.
-  Other breaks in use: BC's burn severity maps (BARC) equal 105, 275 and 660
-  on this scale. Only one break per level can be set; to compare several
-  cut-offs, use `severity_dnbr` and classify it later.
-- `last_year:` is the last fire year in CanLaBS (2024); severity rows may not
-  go later.
+  Other breaks in use, on this scale: BC's burn severity maps (BARC) 105, 275
+  and 660; Palm et al. 2022 100 (unburned/low) and 440 (low/high), collapsed
+  from Key and Benson's (2006) classes. Only one break per level can be set; to
+  compare several cut-offs, use `severity_dnbr` and classify it later.
+- `first_year:` and `last_year:` are the first and last fire years in CanLaBS
+  (1985 and 2024). Fires before `first_year` count in `severity_before`;
+  severity rows may not go past `last_year`.
 
 Things to know:
 
 - CanLaBS keeps one value per cell, for its most recent fire up to 2024. So
   when a cell burned again later, the severity of its earlier fire is unknown:
-  blank in `severity_dnbr`, and neither high nor moderate in the proportions.
-- dNBR is missing for some cells, more often before 2000, and is biased where
-  insects (e.g. mountain pine beetle) killed the stand before the fire.
+  blank in `severity_dnbr`, neither high nor moderate in the proportions, and
+  counted in `severity_unknown`.
+- dNBR is missing for some cells (also counted in `severity_unknown`), more
+  often before 2000, and may be biased where insects (e.g. mountain pine
+  beetle) killed the stand before the fire (not seen in the BC Southern
+  Mountain caribou area, where such fires had much the same dNBR as others).
 - Changing any of these settings rebuilds all severity layers, as one build per
   year makes all of them.
 

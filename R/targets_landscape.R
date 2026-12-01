@@ -1089,7 +1089,7 @@ targets_forest_age <- function(built, acfg, web_cue = tar_cue()) {
 }
 #' @title Targets: yearly fire severity
 #' @description With severity rows in the layer table (`severity_dnbr`,
-#'   `severity_high`, `severity_moderate`; `class` = years counted as recent,
+#'   `severity_high`, `severity_moderate`, `severity_unknown`, `severity_before`; `class` = years counted as recent,
 #'   blank for any fire): the settings (`cfg_fire_severity`), the two CanLaBS
 #'   rasters, each tracked by its web address and put onto the finest template,
 #'   then for each window one target per year building every metric and
@@ -1163,7 +1163,8 @@ targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
               PREFIX,
               high = cfg_fire_severity$high,
               moderate = cfg_fire_severity$moderate,
-              margin = template_margin
+              margin = template_margin,
+              first_year = cfg_fire_severity$first_year
             ),
             list(
               METRICS = sort(unique(sub('^severity_', '', kr$build))),
