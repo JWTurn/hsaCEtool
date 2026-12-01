@@ -707,6 +707,54 @@ n is the row's `class` (e.g. `2` and `60` for burned in the past 2 or 60
 years, as in NMC_CEtool), or `landscape: fire: recent_years` if blank. Add a
 row for each cutoff wanted.
 
+### Fire severity (`build: severity_*`)
+
+How severely each cell's most recent fire burned, from CanLaBS v2 (Canada
+Landsat Burned Severity, Natural Resources Canada; Guindon, Correia and Perbet
+2026, doi:10.23687/2af751e7-79f9-4da8-9b45-14688818dca3). CanLaBS gives dNBR
+for every 30 m cell inside NBAC fires, 1985-2024: the drop in a burn index (the
+normalized burn ratio) between a Landsat image before the fire and one a year
+after, times 1000. Higher values mean more severe burns; values near 0 mean
+unburned. The fires come from the fire history above (`landscape: fire:`), so
+NBAC is needed too. Settings are under `landscape: fire_severity:`.
+
+| `build` | Each cell holds |
+|---|---|
+| `severity_dnbr` | The mean dNBR of its burned 30 m cells of known severity. Blank where none burned, or none has a known severity |
+| `severity_high` | The proportion of its 30 m cells burned at high severity (dNBR at least `high`, default 568) |
+| `severity_moderate` | The proportion of its 30 m cells burned at moderate severity (dNBR at least `moderate`, default 311, and below `high`) |
+
+Each uses every 30 m cell's most recent fire up to the layer's year. A row's
+`class` (e.g. `5`) counts only fires in the past that many years, that year
+included; blank uses the most recent fire whenever it was. Add a row for each
+window wanted.
+
+Choices under `landscape: fire_severity:`:
+
+- `dnbr:` and `fire_year:` are the two CanLaBS rasters, named in the inputs
+  table (`canlabs_dnbr`, `canlabs_fire_year`). Either can instead be given its
+  own `url:` or `path:`, e.g. for a newer CanLaBS release. The fire year says
+  which fire each dNBR describes.
+- `high:` and `moderate:` are the dNBR breaks. The defaults are the field-based
+  classes of Soverel et al. 2011 (Int. J. Wildland Fire 20:518-531: 471 plots
+  measured on the ground, 10 fires in western Canada, the same kind of dNBR).
+  CanLaBS itself gives no classes and leaves them to users with field data.
+  Other breaks in use: BC's burn severity maps (BARC) equal 105, 275 and 660
+  on this scale. Only one break per level can be set; to compare several
+  cut-offs, use `severity_dnbr` and classify it later.
+- `last_year:` is the last fire year in CanLaBS (2024); severity rows may not
+  go later.
+
+Things to know:
+
+- CanLaBS keeps one value per cell, for its most recent fire up to 2024. So
+  when a cell burned again later, the severity of its earlier fire is unknown:
+  blank in `severity_dnbr`, and neither high nor moderate in the proportions.
+- dNBR is missing for some cells, more often before 2000, and is biased where
+  insects (e.g. mountain pine beetle) killed the stand before the fire.
+- Changing any of these settings rebuilds all severity layers, as one build per
+  year makes all of them.
+
 ### Forest age (`build: forest_age`)
 
 The mean age of each cell's forested 30 m cells (not forest = blank), from

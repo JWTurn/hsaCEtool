@@ -1,5 +1,20 @@
 # hsaCEtool 0.0.0.9000
 
+- Yearly fire severity layers from CanLaBS v2 (Canada Landsat Burned Severity,
+  Natural Resources Canada): new builds `severity_dnbr` (mean dNBR of the burned
+  cells), `severity_high` and `severity_moderate` (share of each cell burned at
+  high or moderate severity), each for the most recent fire up to the year, or
+  with `class` only fires in the past that many years. New settings
+  `landscape: fire_severity:` (the two CanLaBS rasters, `last_year`, and the
+  dNBR breaks `high: 568` and `moderate: 311`, from the CBI classes in Soverel
+  et al. 2011) and inputs-table rows `canlabs_dnbr` and `canlabs_fire_year`.
+  CanLaBS keeps one dNBR per cell, for its most recent fire, so an earlier fire
+  of a cell that burned again later has unknown severity (NA). New functions
+  `prep_fire_severity_map()` and `build_fire_severity_year()`; targets
+  `cfg_fire_severity`, `fire_severity_maps` and, per window,
+  `fire_severity[_w<n>]_years` and `_files`. Projects without severity rows in
+  their layer table get no new targets, so nothing reruns.
+
 - `check_config()` now stops, when the settings are read, if a species,
   land-cover or forest-age layer is not a whole multiple of the finest layer of
   the same kind: these builders average their coarser layers from the finest
