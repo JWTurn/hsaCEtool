@@ -54,9 +54,14 @@ targets_landscape <- function(cfg) {
     age_first <- if (reset) age$first_year
     # tree species from VRI need both histories too (each cell's last and next event)
     sp <- built[startsWith(build, 'species_')]
-    need_history <- reset || nrow(sp) > 0
+    # fire severity needs each cell's most recent fire
+    sev <- built[startsWith(build, 'severity_')]
+    need_history <- reset || nrow(sp) > 0 || nrow(sev) > 0
     if (nrow(sp)) {
       age_first <- c(age_first, sp$first_year)
+    }
+    if (nrow(sev)) {
+      age_first <- c(age_first, sev$first_year)
     }
     out <- c(
       out,
@@ -72,6 +77,7 @@ targets_landscape <- function(cfg) {
       targets_terrain(built, cfg$landscape$terrain, web_cue),
       targets_fire(built, cfg$landscape$fire, need_history = need_history, age_first = age_first),
       targets_forest_age(built, cfg$landscape$forest_age, web_cue),
+      targets_fire_severity(built, cfg$landscape$fire_severity, web_cue),
       targets_vri_releases(vri_releases(cfg$landscape$species$vri)),
       targets_species(built, cfg)
     )
@@ -1080,6 +1086,122 @@ targets_forest_age <- function(built, acfg, web_cue = tar_cue()) {
     )
   )
   c(out, pick_targets(rows, 'forest_age_files', function(i) 'forest_age'))
+}
+#' @title Targets: yearly fire severity
+#' @description With severity rows in the layer table (`severity_dnbr`,
+#'   `severity_high`, `severity_moderate`; `class` = years counted as recent,
+#'   blank for any fire): the settings (`cfg_fire_severity`), the two CanLaBS
+#'   rasters, each tracked by its web address and put onto the finest template,
+#'   then for each window one target per year building every metric and
+#'   resolution asked for (see [build_fire_severity_year()]), and one
+#'   `layer_files_<name>` per row. Uses the fire history (`fire_history`).
+#' @param built data.table. The layer-table rows with a `build`.
+#' @param scfg named list. `landscape: fire_severity:`.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
+  rows <- built[startsWith(build, 'severity_')]
+  if (nrow(rows) == 0) {
+    return(list())
+  }
+  rows[, window := as.integer(class)]
+  out <- list(
+    tar_target(cfg_fire_severity, cfg$landscape$fire_severity),
+    source_target('fire_severity_dnbr_file', scfg$dnbr, quote(cfg_fire_severity$dnbr), web_cue),
+    source_target(
+      'fire_severity_year_file',
+      scfg$fire_year,
+      quote(cfg_fire_severity$fire_year),
+      web_cue
+    ),
+    tar_target(
+      fire_severity_maps,
+      c(
+        prep_fire_severity_map(
+          fire_severity_dnbr_file,
+          templates,
+          file.path(landscape_dir, 'fire_severity', 'canlabs_dnbr.tif'),
+          cfg_access$access,
+          cfg_access$cache
+        ),
+        prep_fire_severity_map(
+          fire_severity_year_file,
+          templates,
+          file.path(landscape_dir, 'fire_severity', 'canlabs_fire_year.tif'),
+          cfg_access$access,
+          cfg_access$cache
+        )
+      ),
+      format = 'file'
+    )
+  )
+  rows[, key := fifelse(is.na(window), 'fire_severity', paste0('fire_severity_w', window))]
+  for (k in unique(rows$key)) {
+    kr <- rows[key == k]
+    win <- kr$window[1]
+    files_nm <- paste0(k, '_files')
+    years_nm <- paste0(k, '_years')
+    out <- c(
+      out,
+      list(
+        tar_target_raw(years_nm, years_call(kr)),
+        tar_target_raw(
+          files_nm,
+          substitute(
+            build_fire_severity_year(
+              fire_history,
+              fire_severity_maps[1],
+              fire_severity_maps[2],
+              METRICS,
+              RES,
+              YEARS,
+              WIN,
+              templates,
+              file.path(landscape_dir, 'fire_severity'),
+              PREFIX,
+              high = cfg_fire_severity$high,
+              moderate = cfg_fire_severity$moderate,
+              margin = template_margin
+            ),
+            list(
+              METRICS = sort(unique(sub('^severity_', '', kr$build))),
+              RES = sort(unique(kr$resolution)),
+              YEARS = as.symbol(years_nm),
+              WIN = if (is.na(win)) Inf else win,
+              PREFIX = k
+            )
+          ),
+          pattern = substitute(map(YEARS), list(YEARS = as.symbol(years_nm))),
+          format = 'file'
+        )
+      )
+    )
+    out <- c(
+      out,
+      pick_targets(kr, files_nm, function(i) paste0(k, '_', sub('^severity_', '', kr$build[i])))
+    )
+  }
+  out
+}
+#' @title A target tracking one source raster, given by path or url
+#' @description A local `path` is tracked as a file (format "file"); otherwise
+#'   the `url` is tracked by its web address (format "url").
+#' @param name character. Target name.
+#' @param src named list. The source's settings (`url` or `path`).
+#' @param expr call. Where the target reads the source's settings, e.g.
+#'   `quote(cfg_fire_severity$dnbr)`.
+#' @param web_cue tar_cue for web sources.
+#' @return a target.
+#' @keywords internal
+#' @noRd
+source_target <- function(name, src, expr, web_cue = tar_cue()) {
+  if (nzchar(src$path %||% '')) {
+    tar_target_raw(name, substitute(E$path, list(E = expr)), format = 'file')
+  } else {
+    tar_target_raw(name, substitute(E$url, list(E = expr)), format = 'url', cue = web_cue)
+  }
 }
 #' @title One layer_files_<name> target per row, picking its files from a builder
 #' @param rows data.table. Layer-table rows.

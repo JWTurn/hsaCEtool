@@ -390,6 +390,41 @@ landscape:
     last_year: 2025       # last year of fires in nbac
     recent_years: 2       # years counted as recent for rows without a class
 
+  # Fire severity (layer-table builds severity_dnbr, severity_high, severity_moderate; used
+  # only if the layer table has such rows): how severely each cell's most recent fire burned
+  # (the fire history of landscape: fire above, so nbac is needed too). From CanLaBS v2
+  # (Canada Landsat Burned Severity, Natural Resources Canada): dNBR, the drop in a burn
+  # index between a Landsat image before and one a year after the fire, times 1000 (higher
+  # = more severe; around 0 = unburned), for every 30 m cell inside NBAC fires 1985-2024.
+  #   severity_dnbr      mean dNBR of the cell's burned 30 m cells of known severity
+  #                      (blank where none burned, or none has a known severity)
+  #   severity_high      share of the cell's 30 m cells burned at dNBR >= high
+  #   severity_moderate  share burned at moderate <= dNBR < high
+  # A row's class (e.g. 5) counts only fires in the past that many years, that year
+  # included; blank = the most recent fire whenever it was. CanLaBS keeps one value per
+  # cell, for that cell's most recent fire up to last_year, so an earlier fire of a cell
+  # that burned again later has unknown severity: blank in severity_dnbr and counted as
+  # neither high nor moderate in the shares. CanLaBS is also missing for some cells (more
+  # before 2000) and is biased where insects killed the stand before the fire.
+  # Changing any setting here rebuilds all severity layers (one build per year makes all).
+  fire_severity:
+    dnbr:
+      input: canlabs_dnbr       # the dNBR raster: url in the inputs table; or give url: or
+                                # path: here instead (e.g. a newer CanLaBS release)
+    fire_year:
+      input: canlabs_fire_year  # the year of the NBAC fire each dNBR describes (same grid);
+                                # a dNBR is used only where this year is the cell's fire year
+    last_year: 2024       # last fire year in CanLaBS; severity rows may not go later
+    high: 568             # dNBR (x 1000) from which a 30 m cell counts as high severity
+    moderate: 311         # dNBR from which it counts as moderate (must be below high).
+                          # Defaults: the CBI field classes in Soverel et al. 2011 (Int. J.
+                          # Wildland Fire 20:518-531; 471 plots, 10 fires in western Canada,
+                          # same kind of dNBR). CanLaBS gives no classes; set your own from
+                          # field data where you have them. For comparison, BC's burn severity
+                          # maps use BARC breaks equal to 105 (unburned/low), 275 (low/
+                          # moderate) and 660 (moderate/high) on this scale. Only one break
+                          # per level: for several cut-offs side by side, use severity_dnbr
+
   # Disturbance events: every harvest and fire of each 30 m cell, in one table
   # (disturbance_events()), for builders that need the kind of a cell's last
   # event or the year of its next one. A fire and a harvest in the same year:
