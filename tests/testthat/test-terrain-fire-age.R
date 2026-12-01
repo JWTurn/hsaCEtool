@@ -347,3 +347,44 @@ test_that('read_layers: built layers can leave their years blank; other layers n
   expect_equal(idx$first_year, c(2012L, 2012L, NA))
   expect_equal(idx$last_year, c(2015L, 2024L, NA))
 })
+
+test_that('fire severity: dNBR of each cell\'s last fire, unknown when CanLaBS describes a later fire', {
+  dir <- withr::local_tempdir()
+  tf <- small_templates(dir)
+  fine <- terra::rast(tf[1])
+  cl <- terra::cells(fine)[c(100, 101, 102, 103)]
+  # made-up CanLaBS: dNBR and the year of the fire it describes (the cell's last fire)
+  dn <- terra::init(fine, NA)
+  fy <- terra::init(fine, NA)
+  dn[cl] <- c(700, 400, 650, 100)
+  fy[cl] <- c(2015, 2015, 2019, 2015)
+  fd <- file.path(dir, 'dnbr.tif')
+  fyr <- file.path(dir, 'year.tif')
+  terra::writeRaster(dn, fd, datatype = 'INT2S')
+  terra::writeRaster(fy, fyr, datatype = 'INT2S')
+  # the third cell burned in 2010 and again in 2019
+  history <- data.table::data.table(
+    cell = c(cl[1], cl[2], cl[3], cl[3], cl[4]),
+    year = c(2015L, 2015L, 2010L, 2019L, 2015L)
+  )
+  out <- file.path(dir, 'out')
+  m <- c('dnbr', 'high', 'moderate')
+  f16 <- build_fire_severity_year(history, fd, fyr, m, c(30, 120), 2016L, Inf, tf, out)
+  expect_equal(
+    basename(f16[1:3]),
+    sprintf('fire_severity_%s_30m_2016.tif', m)
+  )
+  d16 <- terra::rast(f16[1])
+  expect_equal(d16[cl][[1]], c(700, 400, NA, 100)) # 2010 fire: CanLaBS has the 2019 one
+  expect_equal(terra::rast(f16[2])[cl][[1]], c(1, 0, 0, 0))
+  expect_equal(terra::rast(f16[3])[cl][[1]], c(0, 1, 0, 0))
+  # in 2020 the third cell's last fire is the 2019 one
+  f20 <- build_fire_severity_year(history, fd, fyr, 'high', c(30, 120), 2020L, Inf, tf, out)
+  expect_equal(terra::rast(f20[1])[cl][[1]], c(1, 0, 1, 0))
+  # coarse cells: share of their 30 m cells burned at high severity
+  n <- terra::values(terra::rast(tf[3]))
+  expect_equal(sum(terra::values(terra::rast(f20[2])) * n, na.rm = TRUE), 2)
+  # a window of 2 years keeps only the 2019 fire
+  w2 <- build_fire_severity_year(history, fd, fyr, 'dnbr', 30, 2020L, 2, tf, out, 'w2')
+  expect_equal(terra::rast(w2)[cl][[1]], c(NA, NA, 650, NA))
+})
