@@ -71,7 +71,8 @@ targets_landscape <- function(cfg) {
         web_cue,
         need_history = need_history,
         source = cfg$landscape$harvest$source %||% 'canlad',
-        unknown_year = cfg$landscape$harvest$canlad_old$unknown_year
+        unknown_year = cfg$landscape$harvest$canlad_old$unknown_year,
+        year_from = cfg$landscape$harvest$year_from %||% 'previous'
       ),
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
@@ -140,6 +141,8 @@ targets_templates <- function(freeze = FALSE) {
 #'   "bc_cutblocks".
 #' @param unknown_year integer or NULL. `landscape: harvest: canlad_old:
 #'   unknown_year` (see [canlad_old_harvest()]).
+#' @param year_from character. `landscape: harvest: year_from` (see
+#'   [build_harvest_layers()]).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
@@ -148,7 +151,8 @@ targets_harvest <- function(
   web_cue = tar_cue(),
   need_history = FALSE,
   source = 'canlad',
-  unknown_year = NULL
+  unknown_year = NULL,
+  year_from = 'previous'
 ) {
   harv <- built[startsWith(build, 'harvest_')]
   if (nrow(harv) == 0 && !need_history) {
@@ -182,6 +186,10 @@ targets_harvest <- function(
         ),
         list(METRIC = metric, RES = sort(unique(rows$resolution)), YEARS = as.symbol(years_nm))
       )
+      # only when set, so the command (and existing targets) stay as before otherwise
+      if (metric == 'year' && year_from != 'previous') {
+        cmd$year_from <- year_from
+      }
       prefix <- b
     } else {
       win <- as.integer(rows$class[1])
@@ -998,32 +1006,38 @@ targets_fire <- function(built, fcfg, need_history = FALSE, age_first = NULL) {
     prefix <- if (is.na(win)) 'fire' else paste0('fire_w', win)
     files_nm <- paste0(k, '_files')
     years_nm <- paste0(k, '_years')
+    cmd <- substitute(
+      build_harvest_layers(
+        fire_history,
+        METRIC,
+        RES,
+        YEARS,
+        WIN,
+        templates,
+        file.path(landscape_dir, 'fire'),
+        PREFIX,
+        margin = template_margin
+      ),
+      list(
+        METRIC = metric,
+        RES = sort(unique(kr$resolution)),
+        YEARS = as.symbol(years_nm),
+        WIN = if (is.na(win)) Inf else win,
+        PREFIX = prefix
+      )
+    )
+    # only when set, so the command (and existing targets) stay as before otherwise
+    year_from <- fcfg$year_from %||% 'previous'
+    if (metric == 'year' && year_from != 'previous') {
+      cmd$year_from <- year_from
+    }
     out <- c(
       out,
       list(
         tar_target_raw(years_nm, years_call(kr)),
         tar_target_raw(
           files_nm,
-          substitute(
-            build_harvest_layers(
-              fire_history,
-              METRIC,
-              RES,
-              YEARS,
-              WIN,
-              templates,
-              file.path(landscape_dir, 'fire'),
-              PREFIX,
-              margin = template_margin
-            ),
-            list(
-              METRIC = metric,
-              RES = sort(unique(kr$resolution)),
-              YEARS = as.symbol(years_nm),
-              WIN = if (is.na(win)) Inf else win,
-              PREFIX = prefix
-            )
-          ),
+          cmd,
           pattern = substitute(map(YEARS), list(YEARS = as.symbol(years_nm))),
           format = 'file'
         )

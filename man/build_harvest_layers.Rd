@@ -13,7 +13,8 @@ build_harvest_layers(
   templates,
   out_dir,
   prefix = "harvest",
-  margin = NULL
+  margin = NULL,
+  year_from = "previous"
 )
 }
 \arguments{
@@ -36,6 +37,11 @@ template, or in \code{margin} if given) and \code{year}, one row per harvest.}
 
 \item{margin}{character. Optional: the template with a margin (see
 \code{\link[=make_margin_template]{make_margin_template()}}), which \code{history}'s cell numbers refer to.}
+
+\item{year_from}{character. For \code{metric = "year"}, the resolution each coarser
+mean is taken from: "previous" (the next finer one, as in NMC_CEtool) or
+"finest" (the finest one, so coarser resolutions need only be whole
+multiples of it).}
 }
 \value{
 character. The files written, named \verb{<prefix>_<metric>_<res>m_<year>.tif}.
@@ -47,7 +53,8 @@ For each year in \code{years} and each resolution, writes one raster:
 30 m cell's most recent harvest year up to that year; at the finest
 resolution asked for, the mean of its harvested 30 m cells; at each
 coarser one, the mean of the cells of the next finer resolution (e.g.
-1200 m = mean of its 240 m cells). Cells with no harvest are left out of
+1200 m = mean of its 240 m cells), or of the finest resolution's cells
+(\code{year_from = "finest"}). Cells with no harvest are left out of
 the means (NA, not 0); NA = no harvest in the cell. Gives time since
 harvest at extraction. Fire year is built the same way.}
 \item{pa}{1 if any of the cell's 30 m cells was harvested in the last

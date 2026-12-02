@@ -14,7 +14,8 @@
 #'       30 m cell's most recent harvest year up to that year; at the finest
 #'       resolution asked for, the mean of its harvested 30 m cells; at each
 #'       coarser one, the mean of the cells of the next finer resolution (e.g.
-#'       1200 m = mean of its 240 m cells). Cells with no harvest are left out of
+#'       1200 m = mean of its 240 m cells), or of the finest resolution's cells
+#'       (`year_from = "finest"`). Cells with no harvest are left out of
 #'       the means (NA, not 0); NA = no harvest in the cell. Gives time since
 #'       harvest at extraction. Fire year is built the same way.}
 #'     \item{pa}{1 if any of the cell's 30 m cells was harvested in the last
@@ -40,6 +41,10 @@
 #' @param prefix character. File name start.
 #' @param margin character. Optional: the template with a margin (see
 #'   [make_margin_template()]), which `history`'s cell numbers refer to.
+#' @param year_from character. For `metric = "year"`, the resolution each coarser
+#'   mean is taken from: "previous" (the next finer one, as in NMC_CEtool) or
+#'   "finest" (the finest one, so coarser resolutions need only be whole
+#'   multiples of it).
 #' @return character. The files written, named `<prefix>_<metric>_<res>m_<year>.tif`.
 #' @author Julie W. Turner
 #' @export
@@ -52,9 +57,11 @@ build_harvest_layers <- function(
   templates,
   out_dir,
   prefix = 'harvest',
-  margin = NULL
+  margin = NULL,
+  year_from = 'previous'
 ) {
   metric <- match.arg(metric, c('year', 'pa', 'dens', 'dist'))
+  year_from <- match.arg(year_from, c('previous', 'finest'))
   reproducible::checkPath(out_dir, create = TRUE)
   fine <- terra::rast(templates[1])
   base <- terra::res(fine)[1]
@@ -91,7 +98,7 @@ build_harvest_layers <- function(
   for (yr in years) {
     recent <- h[year <= yr & year > yr - recent_years]
     if (metric == 'year') {
-      year_means <- harvest_year_means(h[year <= yr], coarse)
+      year_means <- harvest_year_means(h[year <= yr], coarse, year_from)
     }
     if (metric == 'dist') {
       dist <- harvest_distance(h_all[year <= yr & year > yr - recent_years]$cell, fine, grid)
@@ -144,16 +151,18 @@ build_harvest_layers <- function(
 #' @title Mean year of harvest at each resolution, in steps
 #' @description Each 30 m cell's most recent year; at the first (finest)
 #'   resolution, the mean of its 30 m cells' years; at each next resolution,
-#'   the mean of the previous resolution's cells. Only cells with a year count.
+#'   the mean of the previous resolution's cells, or of the finest
+#'   resolution's cells (`from = "finest"`). Only cells with a year count.
 #' @param h data.table. Harvest history up to the year, with `cell` and the
 #'   coarse cell columns (`c<res>`) made in [build_harvest_layers()].
 #' @param coarse list. One element per resolution, finest first (`res`, `f`,
 #'   `id`, `rast`), as in [build_harvest_layers()].
+#' @param from character. "previous" or "finest" (see [build_harvest_layers()]).
 #' @return named list (by resolution): data.table with `cell` (cell number at
 #'   that resolution) and `v` (mean year), one row per cell with a year.
 #' @keywords internal
 #' @noRd
-harvest_year_means <- function(h, coarse) {
+harvest_year_means <- function(h, coarse, from = 'previous') {
   out <- list()
   if (!nrow(h)) {
     for (cc in coarse) {
@@ -167,10 +176,13 @@ harvest_year_means <- function(h, coarse) {
   prev <- last[, .(v = mean(y)), by = c(first$id)]
   data.table::setnames(prev, first$id, 'cell')
   out[[as.character(first$res)]] <- prev
-  # each coarser resolution: the mean of the next finer resolution's cells
+  # each coarser resolution: the mean of the next finer (or the finest) resolution's cells
   for (k in seq_along(coarse)[-1]) {
-    fr <- coarse[[k - 1]]
+    fr <- coarse[[if (from == 'finest') 1 else k - 1]]
     cc <- coarse[[k]]
+    if (from == 'finest') {
+      prev <- out[[as.character(fr$res)]]
+    }
     step <- round(cc$res / fr$res)
     if (abs(cc$res / fr$res - step) > 1e-8) {
       stop(

@@ -367,6 +367,53 @@ check_config <- function(cfg) {
         )
       }
     }
+    # year of harvest or fire: each coarser resolution is averaged from the one
+    # before (year_from: previous) or from the finest (finest); distances are
+    # averaged from the finest of each layer's rows
+    nests <- function(res, from) {
+      res <- sort(unique(as.numeric(res)))
+      ref <- if (from == 'finest') rep(res[1], length(res) - 1) else head(res, -1)
+      res[-1][abs(res[-1] / ref - round(res[-1] / ref)) > 1e-9]
+    }
+    for (fam in c('harvest', 'fire')) {
+      from <- cfg$landscape[[fam]]$year_from %||% 'previous'
+      if (!from %in% c('previous', 'finest')) {
+        add('landscape: ', fam, ': year_from must be "previous" or "finest"')
+        next
+      }
+      bad <- nests(built[build == paste0(fam, '_year')]$resolution, from)
+      if (length(bad)) {
+        add(
+          'layer table: ',
+          fam,
+          '_year layers at ',
+          paste(bad, collapse = ', '),
+          ' m are not whole multiples of the ',
+          if (from == 'finest') 'finest' else 'next finer',
+          ' ',
+          fam,
+          '_year layer, which they are averaged from (landscape: ',
+          fam,
+          ': year_from: ',
+          from,
+          if (from == 'previous') '; "finest" needs only multiples of the finest' else '',
+          ')'
+        )
+      }
+    }
+    dist <- built[build %in% c('harvest_dist', 'fire_dist', 'disturb_dist')]
+    for (k in unique(paste(dist$build, dist$class))) {
+      bad <- nests(dist[paste(build, class) == k]$resolution, 'finest')
+      if (length(bad)) {
+        add(
+          'layer table: ',
+          sub(' NA$', '', k),
+          ' layers at ',
+          paste(bad, collapse = ', '),
+          ' m are not whole multiples of the finest of them, which they are averaged from'
+        )
+      }
+    }
     lc <- built[build %in% c('landcover', 'landcover_cell')]
     if (nrow(lc)) {
       lcs <- cfg$landscape$landcover
