@@ -665,7 +665,15 @@ projects can share, like `reproducible.inputPaths`).
 Built, by default (`landscape: harvest: source: canlad`), from the Canada
 Landsat Disturbance maps (CanLaD, 30 m): the 1965-1984 maps (disturbance type
 3 = harvest, with the year from the matching year map) and the annual maps from
-1985 (value 2 = harvesting). In British Columbia, `source: bc_cutblocks` uses
+1985 (value 2 = harvesting). Pre-CanLaD v2 (1950-1984, released with SCANFI v2
+in 2026; same layout and harvest code 3) can replace the 1965-1984 maps: add two
+rows to the project's inputs table (e.g. `precanlad_v2_type` and
+`precanlad_v2_year`, urls
+`https://ftp.maps.canada.ca/pub/nrcan_rncan/Forests_Foret/canada_disturbances_1965to1984/v2/preCanlad_disturbanceType_v2_20251126.tif`
+and `.../preCanlad_disturbanceYear_v2_20251126.tif`), point
+`canlad_old: type_input` and `year_input` at them, and set
+`canlad_old: unknown_year: 1955` (its read-me's year for cells whose year is
+unknown, coded 999; unset, they are left out). In British Columbia, `source: bc_cutblocks` uses
 BC's Harvested Areas of BC (Consolidated Cutblocks) instead: cutblock polygons
 read once from the BC Data Catalogue with the `bcdata` package (install it
 first), each with its harvest year (`bc_cutblocks: year_column`). A 30 m cell

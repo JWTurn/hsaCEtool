@@ -1,5 +1,15 @@
 # hsaCEtool 0.0.0.9000
 
+- Pre-CanLaD v2 (1950-1984 Landsat disturbance, released with SCANFI v2 in
+  2026) can replace the 1965-1984 CanLaD maps for harvest, through two rows in
+  a project's own inputs table (see the config README, "Harvest"). New setting
+  `landscape: harvest: canlad_old: unknown_year` (unset by default): v2 codes an
+  unknown year as 999, which its read-me says to read as 1955; unset, those
+  cells are left out (before, 999 would have been kept as a year). New argument
+  `unknown_year` in `canlad_old_harvest()`. The first version has no 999
+  values; the setting is not in the defaults and the `harvest_old` command only
+  changes when it is set, so nothing reruns.
+
 - Yearly fire severity layers from CanLaBS v2 (Canada Landsat Burned Severity,
   Natural Resources Canada), for each cell's most recent fire up to the year, or
   with `class` only fires in the past that many years. New builds:

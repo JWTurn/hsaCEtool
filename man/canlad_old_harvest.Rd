@@ -10,7 +10,8 @@ canlad_old_harvest(
   template,
   code = 3,
   access = "stream",
-  cache = "inputs"
+  cache = "inputs",
+  unknown_year = NULL
 )
 }
 \arguments{
@@ -20,17 +21,23 @@ year rasters, web addresses or local files.}
 \item{template}{character. Template raster file giving the grid: the finest
 template, or the one with a margin (see \code{\link[=make_margin_template]{make_margin_template()}}).}
 
-\item{code}{integer. Type value(s) that mean harvest (3 in the 1965-1984 product).}
+\item{code}{integer. Type value(s) that mean harvest (3 in the 1965-1984 product
+and in Pre-CanLaD v2).}
 
 \item{access}{character. "stream" or "download".}
 
 \item{cache}{character. Folder for downloads.}
+
+\item{unknown_year}{integer or NULL. Year given to cells whose year is 999
+(unknown; Pre-CanLaD v2 only, whose read-me says to use 1955). NULL
+(default) leaves those cells out. The first version has no such cells.}
 }
 \value{
 data.table with columns \code{cell} and \code{year}.
 }
 \description{
-Harvested cells in the 1965-1984 CanLaD maps
+Also reads Pre-CanLaD v2 (1950-1984; Guindon et al. 2026,
+released with SCANFI v2), which has the same layout and harvest code.
 }
 \author{
 Julie W. Turner

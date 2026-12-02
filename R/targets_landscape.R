@@ -70,7 +70,8 @@ targets_landscape <- function(cfg) {
         built,
         web_cue,
         need_history = need_history,
-        source = cfg$landscape$harvest$source %||% 'canlad'
+        source = cfg$landscape$harvest$source %||% 'canlad',
+        unknown_year = cfg$landscape$harvest$canlad_old$unknown_year
       ),
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
@@ -137,6 +138,8 @@ targets_templates <- function(freeze = FALSE) {
 #'   rows (forest age uses it).
 #' @param source character. `landscape: harvest: source`: "canlad" (default) or
 #'   "bc_cutblocks".
+#' @param unknown_year integer or NULL. `landscape: harvest: canlad_old:
+#'   unknown_year` (see [canlad_old_harvest()]).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
@@ -144,14 +147,19 @@ targets_harvest <- function(
   built,
   web_cue = tar_cue(),
   need_history = FALSE,
-  source = 'canlad'
+  source = 'canlad',
+  unknown_year = NULL
 ) {
   harv <- built[startsWith(build, 'harvest_')]
   if (nrow(harv) == 0 && !need_history) {
     return(list())
   }
   source <- match.arg(source, c('canlad', 'bc_cutblocks'))
-  out <- if (source == 'canlad') targets_harvest_canlad(web_cue) else targets_harvest_bc(web_cue)
+  out <- if (source == 'canlad') {
+    targets_harvest_canlad(web_cue, unknown_year)
+  } else {
+    targets_harvest_bc(web_cue)
+  }
   # rows with a window (class) of their own get their own targets and file names
   harv[, key := fifelse(is.na(class) | build == 'harvest_year', build, paste0(build, '_w', class))]
   for (k in unique(harv$key)) {
@@ -218,12 +226,40 @@ targets_harvest <- function(
 #' @title Targets: harvest history from CanLaD
 #' @description The CanLaD annual maps and 1965-1984 maps, and `harvest_history`
 #'   from them. Target names and commands are those used before the BC cutblock
-#'   source was added, so existing projects do not rerun.
+#'   source was added, so existing projects do not rerun; `harvest_old` passes
+#'   `unknown_year` only when it is set, for the same reason.
 #' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @param unknown_year integer or NULL (see [canlad_old_harvest()]).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_harvest_canlad <- function(web_cue = tar_cue()) {
+targets_harvest_canlad <- function(web_cue = tar_cue(), unknown_year = NULL) {
+  harvest_old <- if (is.null(unknown_year)) {
+    tar_target(
+      harvest_old,
+      canlad_old_harvest(
+        canlad_old_files[1],
+        canlad_old_files[2],
+        template_margin,
+        cfg_harvest$canlad_old$code,
+        cfg_access$access,
+        cfg_access$cache
+      )
+    )
+  } else {
+    tar_target(
+      harvest_old,
+      canlad_old_harvest(
+        canlad_old_files[1],
+        canlad_old_files[2],
+        template_margin,
+        cfg_harvest$canlad_old$code,
+        cfg_access$access,
+        cfg_access$cache,
+        unknown_year = cfg_harvest$canlad_old$unknown_year
+      )
+    )
+  }
   list(
     tar_target(
       canlad_years,
@@ -255,17 +291,7 @@ targets_harvest_canlad <- function(web_cue = tar_cue()) {
       format = 'url',
       cue = web_cue
     ),
-    tar_target(
-      harvest_old,
-      canlad_old_harvest(
-        canlad_old_files[1],
-        canlad_old_files[2],
-        template_margin,
-        cfg_harvest$canlad_old$code,
-        cfg_access$access,
-        cfg_access$cache
-      )
-    ),
+    harvest_old,
     tar_target(harvest_history, unique(data.table::rbindlist(c(list(harvest_old), harvest_annual))))
   )
 }

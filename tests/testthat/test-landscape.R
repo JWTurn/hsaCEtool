@@ -113,6 +113,46 @@ test_that('canlad_old_harvest takes the year from the year raster', {
   expect_equal(out$year, 1978L)
 })
 
+test_that('canlad_old_harvest leaves out or dates the unknown year (999)', {
+  dir <- withr::local_tempdir()
+  tf <- toy_templates(dir)
+  fine <- terra::rast(tf[1])
+  type <- terra::rast(fine)
+  terra::values(type) <- 1
+  year <- terra::rast(fine)
+  terra::values(year) <- 1970
+  cell <- terra::cellFromXY(fine, cbind(501100, 6700850))
+  type[cell] <- 3
+  year[cell] <- 1978
+  type[cell + 1] <- 3
+  year[cell + 1] <- 999
+  terra::writeRaster(type, file.path(dir, 'type.tif'), datatype = 'INT1U')
+  terra::writeRaster(year, file.path(dir, 'year.tif'), datatype = 'INT2U')
+  out <- canlad_old_harvest(file.path(dir, 'type.tif'), file.path(dir, 'year.tif'), tf[1], code = 3)
+  expect_equal(out$cell, cell)
+  out <- canlad_old_harvest(
+    file.path(dir, 'type.tif'),
+    file.path(dir, 'year.tif'),
+    tf[1],
+    code = 3,
+    unknown_year = 1955
+  )
+  expect_equal(out$cell, c(cell, cell + 1))
+  expect_equal(out$year, c(1978L, 1955L))
+})
+
+test_that('harvest_old passes unknown_year only when it is set, so projects without it do not rerun', {
+  cmd <- function(u) {
+    t <- Filter(
+      function(x) x$settings$name == 'harvest_old',
+      targets_harvest_canlad(unknown_year = u)
+    )[[1]]
+    paste(deparse(t$command$expr), collapse = '')
+  }
+  expect_false(grepl('unknown_year', cmd(NULL)))
+  expect_match(cmd(1955), 'unknown_year = cfg_harvest\\$canlad_old\\$unknown_year')
+})
+
 test_that('raster_source streams by default and checks access', {
   expect_equal(raster_source('https://example.org/a.tif'), '/vsicurl/https://example.org/a.tif')
   expect_error(raster_source('https://example.org/a.tif', access = 'other'), 'stream')
