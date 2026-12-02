@@ -408,7 +408,7 @@ targets_species <- function(built, cfg) {
     )
   )
   # a windowed row at a resolution without a moving window uses the cell values
-  windows <- names(Filter(function(w) !is.null(w) && w > 0, cfg$landscape$species$window_m))
+  windows <- window_resolutions(cfg$landscape$species$window_m)
   prefix <- function(i) {
     b <- rows$build[i]
     if (!endsWith(b, '_cell') && !as.character(rows$resolution[i]) %in% windows) {
@@ -466,7 +466,7 @@ targets_landcover <- function(built, window_m, web_cue = tar_cue()) {
     )
   )
   # a `landcover` row at a resolution without a moving window uses the cell proportions
-  windows <- names(Filter(function(w) !is.null(w) && w > 0, window_m))
+  windows <- window_resolutions(window_m)
   prefix <- function(i) {
     if (lc$build[i] == 'landcover' && as.character(lc$resolution[i]) %in% windows) {
       paste0('landcover_', lc$class[i])

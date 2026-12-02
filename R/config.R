@@ -141,6 +141,18 @@ read_settings_file <- function(file) {
   )
 }
 
+#' @title Resolutions with a moving window
+#' @description The resolutions in a `window_m:` setting whose radius is set and
+#'   above 0. A resolution set to null (`~`) or 0 has no window, so a project can
+#'   turn off a window in the defaults (e.g. `window_m: {'90': 450, '240': ~}`).
+#' @param window_m named list. Moving-window radius (m) by resolution.
+#' @return Character vector of resolutions.
+#' @keywords internal
+#' @noRd
+window_resolutions <- function(window_m) {
+  names(Filter(function(w) !is.null(w) && w > 0, window_m))
+}
+
 #' @title Combine two sets of settings
 #' @description Settings in `y` replace those in `x`. Named sections (e.g.
 #'   `tracks:`) are combined setting by setting; lists and single values are
@@ -391,7 +403,7 @@ check_config <- function(cfg) {
           )
         }
       }
-      bad <- setdiff(names(lcs$window_m), as.character(res_ok))
+      bad <- setdiff(window_resolutions(lcs$window_m), as.character(res_ok))
       if (length(bad)) {
         add(
           'landscape: landcover: window_m has resolutions without a template: ',
@@ -492,7 +504,7 @@ check_config <- function(cfg) {
           paste(bad, collapse = ', ')
         )
       }
-      bad <- setdiff(names(sc$window_m), as.character(res_ok))
+      bad <- setdiff(window_resolutions(sc$window_m), as.character(res_ok))
       if (length(bad)) {
         add(
           'landscape: species: window_m has resolutions without a template: ',
