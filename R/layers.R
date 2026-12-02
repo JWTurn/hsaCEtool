@@ -96,7 +96,19 @@ read_layers <- function(file) {
     'elevation and northness do not change by year: leave first_year and last_year blank'
   )
   windowed <- layers$build %in%
-    c('harvest_pa', 'harvest_dens', 'harvest_dist', 'fire_pa', 'fire_dens', 'fire_dist')
+    c(
+      'harvest_pa',
+      'harvest_dens',
+      'harvest_dist',
+      'fire_pa',
+      'fire_dens',
+      'fire_dist',
+      'severity_dnbr',
+      'severity_high',
+      'severity_moderate',
+      'severity_unknown',
+      'severity_before'
+    )
   bad_win <- windowed & !is.na(layers$class) & !grepl('^[1-9][0-9]*$', layers$class %||% '')
   add(bad_win, 'class (years counted as recent) must be a whole number above 0')
   add(!yearly & has_year, '{year} in path but no first_year/last_year')

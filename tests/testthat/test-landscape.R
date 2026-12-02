@@ -256,3 +256,41 @@ test_that('read_layers accepts built layers, with or without years', {
   expect_equal(l$build, c('harvest_year', 'harvest_pa'))
   expect_equal(l$yearly, c(TRUE, TRUE)) # blank years: the layer year range
 })
+
+test_that('fire severity targets are added only for severity rows, tracking a url or a path', {
+  cfg <- test_config()
+  names_of <- function(cfg) {
+    t <- Filter(
+      function(x) inherits(x, 'tar_target'),
+      unlist(targets_landscape(cfg), recursive = TRUE)
+    )
+    stats::setNames(t, purrr::map_chr(t, function(x) x$settings$name))
+  }
+  expect_false(any(grepl('severity', names(names_of(cfg)))))
+  res <- cfg$landscape$template$base_res * unlist(cfg$landscape$template$factors)[1]
+  sev <- data.table::data.table(
+    name = c('sev_d', 'sev_u5'),
+    resolution = res,
+    build = c('severity_dnbr', 'severity_unknown'),
+    class = c(NA, '5'),
+    first_year = 2016L,
+    last_year = 2018L,
+    yearly = TRUE
+  )
+  cfg$layers <- data.table::rbindlist(list(cfg$layers, sev), fill = TRUE)
+  t <- names_of(cfg)
+  expect_true(all(
+    c(
+      'fire_history',
+      'fire_severity_maps',
+      'fire_severity_files',
+      'fire_severity_w5_files',
+      'layer_files_sev_d',
+      'layer_files_sev_u5'
+    ) %in%
+      names(t)
+  ))
+  expect_equal(t$fire_severity_dnbr_file$settings$format, 'url')
+  cfg$landscape$fire_severity$dnbr <- list(path = 'canlabs.tif')
+  expect_equal(names_of(cfg)$fire_severity_dnbr_file$settings$format, 'file')
+})

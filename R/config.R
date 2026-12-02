@@ -299,6 +299,11 @@ check_config <- function(cfg) {
       'fire_dens',
       'fire_dist',
       'forest_age',
+      'severity_dnbr',
+      'severity_high',
+      'severity_moderate',
+      'severity_unknown',
+      'severity_before',
       'species_share',
       'species_share_cell',
       'species_crown',
@@ -425,6 +430,34 @@ check_config <- function(cfg) {
       bad <- fr[build == 'fire_year' & !is.na(class)]$name
       if (length(bad)) {
         add('layer table: fire_year layers take no class: ', paste(bad, collapse = ', '))
+      }
+    }
+    sr <- built[startsWith(build, 'severity_')]
+    if (nrow(sr)) {
+      sc <- cfg$landscape$fire_severity
+      for (k in c('dnbr', 'fire_year')) {
+        if (!nzchar(sc[[k]]$url %||% '') && !nzchar(sc[[k]]$path %||% '')) {
+          add('landscape: fire_severity: ', k, ' needs a url or a path (CanLaBS)')
+        }
+      }
+      if (!is.numeric(sc$first_year) || length(sc$first_year) != 1) {
+        add('landscape: fire_severity: first_year must be a year (e.g. 1985)')
+      }
+      if (!is.numeric(sc$high) || !is.numeric(sc$moderate) || sc$moderate >= sc$high) {
+        add('landscape: fire_severity: moderate and high must be numbers, moderate below high')
+      }
+      if (!nzchar(cfg$landscape$fire$nbac$url %||% '')) {
+        add('layer table: fire severity layers need landscape: fire: nbac (the fire history)')
+      }
+      ly <- fill_years(sr$last_year, cfg$tracks$max_year %||% NA)
+      bad <- sr$name[!is.na(ly) & ly > (sc$last_year %||% Inf)]
+      if (length(bad)) {
+        add(
+          'layer table: fire severity layers go to ',
+          sc$last_year,
+          ' only (landscape: fire_severity: last_year): ',
+          paste(bad, collapse = ', ')
+        )
       }
     }
     ar <- built[build == 'forest_age']
