@@ -282,3 +282,69 @@ test_that('check_config: a window set to null or 0 turns off a default window', 
   expect_no_error(check_config(cfg))
   expect_equal(window_resolutions(list('240' = 500, '90' = NULL, '45' = 0)), '240')
 })
+
+test_that('check_config: harvest and fire year layers nest by year_from', {
+  cfg <- test_config()
+  cfg$landscape$template$factors <- list(3, 45, 165)
+  yl <- data.table::data.table(
+    name = paste0(rep(c('harv_', 'fire_'), each = 3), c(90, 1350, 4950)),
+    resolution = rep(c(90L, 1350L, 4950L), 2),
+    build = rep(c('harvest_year', 'fire_year'), each = 3)
+  )
+  cfg$layers <- data.table::rbindlist(list(cfg$layers[0], yl), fill = TRUE)
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'harvest_year layers at 4950 m are not whole multiples of the next finer')
+  expect_match(err, 'fire_year layers at 4950 m')
+  cfg$landscape$harvest$year_from <- 'finest'
+  cfg$landscape$fire$year_from <- 'finest'
+  err <- tryCatch(check_config(cfg), error = function(e) conditionMessage(e))
+  expect_no_match(if (is.character(err)) err else '', '_year layers at')
+  cfg$landscape$fire$year_from <- 'coarsest'
+  expect_error(check_config(cfg), 'fire: year_from must be')
+})
+
+test_that('check_config: distance layers must be whole multiples of their finest', {
+  cfg <- test_config()
+  cfg$landscape$template$factors <- list(3, 45, 165)
+  dl <- data.table::data.table(
+    name = c('fd_1350', 'fd_4950'),
+    resolution = c(1350L, 4950L),
+    build = 'fire_dist',
+    class = '2'
+  )
+  cfg$layers <- data.table::rbindlist(list(cfg$layers[0], dl), fill = TRUE)
+  expect_error(check_config(cfg), 'fire_dist 2 layers at 4950 m are not whole multiples')
+})
+
+test_that('year means from the finest resolution need only multiples of it', {
+  base <- 30
+  mk <- function(res) {
+    terra::rast(
+      nrows = 3 * 165 / (res / 90),
+      ncols = 3 * 165 / (res / 90),
+      xmin = 0,
+      xmax = 3 * 165 * 30,
+      ymin = 0,
+      ymax = 3 * 165 * 30,
+      vals = 1
+    )
+  }
+  coarse <- lapply(c(90, 1350, 4950), function(res) {
+    list(res = res, f = res / base, id = paste0('c', res), rast = mk(res))
+  })
+  # two 30 m cells in different 90 m cells of the same 1350 and 4950 m cells
+  h <- data.table::data.table(
+    cell = 1:2,
+    year = c(2000L, 2010L),
+    c90 = c(1, 2),
+    c1350 = 1,
+    c4950 = 1
+  )
+  h <- rbind(h, data.table::data.table(cell = 3L, year = 2004L, c90 = 2, c1350 = 1, c4950 = 1))
+  expect_error(harvest_year_means(h, coarse), '4950 m is not a whole multiple of 1350 m')
+  out <- harvest_year_means(h, coarse, 'finest')
+  # 90 m means 2000 and 2007; 1350 and 4950 m both the mean of those 90 m cells
+  expect_equal(out[['90']]$v, c(2000, 2007))
+  expect_equal(out[['1350']]$v, 2003.5)
+  expect_equal(out[['4950']]$v, 2003.5)
+})

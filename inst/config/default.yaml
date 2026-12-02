@@ -298,6 +298,11 @@ landscape:
     source: canlad        # canlad or bc_cutblocks
     recent_years: 2       # harvest this many years back (that year included) counts as recent,
                           # for presence (pa), density (dens) and distance (dist)
+    year_from: previous   # year of harvest (build: harvest_year) at each coarser resolution:
+                          # previous = mean of the next finer resolution's cells (as in
+                          # NMC_CEtool; each resolution a whole multiple of the one before),
+                          # finest = mean of the finest resolution's cells (each a whole
+                          # multiple of the finest, e.g. 90, 1350, 4950 m)
     canlad_annual:
       input: canlad_annual  # in the inputs table
       first_year: 1985
@@ -395,6 +400,7 @@ landscape:
     pre1972: true         # true (add NFDB fires before 1972) or false (NBAC only)
     last_year: 2025       # last year of fires in nbac
     recent_years: 2       # years counted as recent for rows without a class
+    year_from: previous   # as landscape: harvest: year_from, for build: fire_year
 
   # Fire severity (layer-table builds severity_dnbr, _high, _moderate, _unknown, _before;
   # used only if the layer table has such rows): how severely each cell's most recent fire
