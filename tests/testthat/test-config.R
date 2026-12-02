@@ -264,3 +264,21 @@ test_that('check_config: fire severity layers need CanLaBS sources and moderate 
   cfg$landscape$fire_severity$first_year <- NULL
   expect_match(check(cfg), 'first_year must be a year')
 })
+
+test_that('check_config: a window set to null or 0 turns off a default window', {
+  cfg <- test_config()
+  lc <- data.table::data.table(name = 'prop_water_240', resolution = 240L, build = 'landcover')
+  lc[, class := 'water']
+  cfg$layers <- data.table::rbindlist(list(cfg$layers, lc), fill = TRUE)
+  cfg$landscape$landcover$window_m <- list('240' = 500, '90' = 450)
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'landcover: window_m has resolutions without a template: 90')
+  # a project sets null over a default window at a resolution it has no grid for
+  cfg$landscape$landcover$window_m <- merge_config(
+    list('90' = 450),
+    list('240' = 500, '90' = NULL)
+  )
+  expect_true('90' %in% names(cfg$landscape$landcover$window_m))
+  expect_no_error(check_config(cfg))
+  expect_equal(window_resolutions(list('240' = 500, '90' = NULL, '45' = 0)), '240')
+})

@@ -318,6 +318,8 @@ landscape:
     source: scanfi        # scanfi (SCANFI v3, 1985-2025) or ntems (NTEMS VLCE2, 1984-2022)
     window_m:             # radius (m) of the circular moving window, by resolution (as in
       240: 500            # make_landforest_prop); resolutions not listed get plain cell proportions
+                          # A project adds its own resolutions to these; to turn one off, set it
+                          # to null, e.g. {'90': 450, '240': ~} on grids without 240 m
     scanfi:
       input: scanfi_landcover
       first_year: 1985
