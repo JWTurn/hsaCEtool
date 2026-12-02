@@ -32,9 +32,15 @@ canlad_annual_harvest <- function(
 }
 
 #' @title Harvested cells in the 1965-1984 CanLaD maps
+#' @description Also reads Pre-CanLaD v2 (1950-1984; Guindon et al. 2026,
+#'   released with SCANFI v2), which has the same layout and harvest code.
 #' @param typeFile,yearFile character. The disturbance type and disturbance
 #'   year rasters, web addresses or local files.
-#' @param code integer. Type value(s) that mean harvest (3 in the 1965-1984 product).
+#' @param code integer. Type value(s) that mean harvest (3 in the 1965-1984 product
+#'   and in Pre-CanLaD v2).
+#' @param unknown_year integer or NULL. Year given to cells whose year is 999
+#'   (unknown; Pre-CanLaD v2 only, whose read-me says to use 1955). NULL
+#'   (default) leaves those cells out. The first version has no such cells.
 #' @inheritParams canlad_annual_harvest
 #' @return data.table with columns `cell` and `year`.
 #' @author Julie W. Turner
@@ -45,7 +51,8 @@ canlad_old_harvest <- function(
   template,
   code = 3,
   access = 'stream',
-  cache = 'inputs'
+  cache = 'inputs',
+  unknown_year = NULL
 ) {
   type_file <- warp_to_template(raster_source(typeFile, access, cache), template)
   year_file <- warp_to_template(raster_source(yearFile, access, cache), template)
@@ -53,6 +60,11 @@ canlad_old_harvest <- function(
   cells <- harvest_cells(type_file, code, template)
   yrs <- if (length(cells)) terra::extract(terra::rast(year_file), cells)[[1]] else integer()
   out <- data.table::data.table(cell = cells, year = as.integer(yrs))
+  if (is.null(unknown_year)) {
+    out <- out[is.na(year) | year != 999L]
+  } else {
+    out[year == 999L, year := as.integer(unknown_year)]
+  }
   out[!is.na(year) & year > 0]
 }
 

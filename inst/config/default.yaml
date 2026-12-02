@@ -307,6 +307,10 @@ landscape:
       type_input: canlad_1965_1984_type   # in the inputs table (or type_url: a url)
       year_input: canlad_1965_1984_year   # (or year_url)
       code: 3             # type value meaning harvest (3 = harvest)
+      # unknown_year: 1955  # Pre-CanLaD v2 (1950-1984) also fits here, through two
+                            # inputs-table rows of the project's own; its unknown year (999)
+                            # becomes this year (its read-me: 1955). Unset: those cells are
+                            # left out. (Not set here, so projects without it do not rerun.)
     bc_cutblocks:         # used with source: bc_cutblocks
       input: bc_cutblocks # in the inputs table (BC Data Catalogue record)
       year_column: HARVEST_START_YEAR_CALENDAR  # column holding the harvest year
