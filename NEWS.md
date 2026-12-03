@@ -1,5 +1,26 @@
 # hsaCEtool 0.0.0.9000
 
+- Human disturbance sources: four new optional settings for each file under
+  `landscape: disturbance: sources: <name>: files:`. `layer` reads a named
+  layer instead of the first (e.g. one yearly snapshot of several in a
+  geodatabase). `filter` (a `where`/`match` condition, as in a rule) keeps only
+  the features that meet it, e.g. a back-up source used only where the main
+  one has no data. `shift` (`dx`, `dy` and a condition) moves the features that
+  meet it, for a source known to be out of place in part of its area. `clip`
+  (`area`, `keep: inside` or `outside`) keeps only the parts of features inside,
+  or outside, a polygon file listed under the new `landscape: disturbance:
+  areas:` (each read in place or downloaded, target `disturb_area_<name>`),
+  e.g. a source used only where another has no data. None is set by default,
+  so results for existing projects are unchanged (sources without `clip` keep
+  the same commands).
+  A source can also be a folder on this computer (`path`, absolute or relative
+  to `paths: data_in`, or from the inputs table) instead of a `url`: its files
+  are read where they are, without downloading (new `local_disturbance()`).
+
+- Inputs tables can have a `citation` column: the key of each input's entry in
+  the project's bibliography, for an input manifest or a report. Like
+  `provider` and `terms`, it never reaches the pipeline.
+
 - Pre-CanLaD v2 (1950-1984 Landsat disturbance, released with SCANFI v2 in
   2026) can replace the 1965-1984 CanLaD maps for harvest, through two rows in
   a project's own inputs table (see the config README, "Harvest"). New setting

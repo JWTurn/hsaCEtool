@@ -400,3 +400,179 @@ test_that('kept columns and the combined lines and polygons files', {
   # sources with different kept columns stack fine for the cells
   expect_equal(nrow(disturbance_cells(c(a, b), 'paved', g$margin)), 18)
 })
+
+test_that('a file can name its layer, keep only some features and move some', {
+  dir <- withr::local_tempdir()
+  g <- d_grid(dir)
+  f <- file.path(dir, 'snapshots.gpkg')
+  line <- function(y) sf::st_linestring(rbind(c(5, y), c(235, y)))
+  sf::st_write(
+    sf::st_sf(Type = 'Highway', Zone = 'A', geometry = sf::st_sfc(line(225), crs = 'EPSG:3154')),
+    f,
+    layer = 'y2010',
+    quiet = TRUE
+  )
+  sf::st_write(
+    sf::st_sf(
+      Type = 'Trail',
+      Zone = c('A', NA, 'B'),
+      geometry = sf::st_sfc(line(105), line(45), line(165), crs = 'EPSG:3154')
+    ),
+    f,
+    layer = 'y2020',
+    append = TRUE,
+    quiet = TRUE
+  )
+  fs <- list(file = 'snapshots.gpkg', category = 'lfother')
+  read <- function(fs, out) {
+    feats <- prep_disturbance_features(
+      f,
+      list(url = 'made-up', files = list(fs)),
+      list(),
+      g$margin,
+      'EPSG:3154',
+      file.path(dir, 'out', out)
+    )
+    sf::st_read(feats, layer = 'disturbance', quiet = TRUE)
+  }
+  ys <- function(x) sort(sf::st_coordinates(x)[, 'Y'])
+
+  # without layer, the first; with it, the one named
+  expect_equal(nrow(read(fs, 'first.gpkg')), 1)
+  fs$layer <- 'y2020'
+  expect_equal(nrow(read(fs, 'named.gpkg')), 3)
+  expect_error(read(modifyList(fs, list(layer = 'y2030')), 'none.gpkg'), 'no layer "y2030"')
+
+  # filter: zone A or no zone ('' = missing); the summary counts only those
+  fs$filter <- list(where = list(Zone = list('', 'A')))
+  x <- read(fs, 'filtered.gpkg')
+  expect_equal(ys(x), c(45, 45, 105, 105))
+  expect_equal(summarize_disturbance(file.path(dir, 'out', 'filtered.gpkg'))$features, 2L)
+
+  # shift: zone A moved up 30 m, the other left in place
+  fs$shift <- list(dx = 0, dy = 30, where = list(Zone = 'A'))
+  expect_equal(ys(read(fs, 'shifted.gpkg')), c(45, 45, 135, 135))
+  fs$shift <- list(dx = '0', dy = 30, where = list(Zone = 'A'))
+  expect_error(read(fs, 'bad.gpkg'), 'shift needs numbers dx and dy')
+  fs$shift <- list(dx = 0, dy = 30, where = list(Herd = 'A'))
+  expect_error(read(fs, 'nofield.gpkg'), 'no field "Herd" for shift')
+})
+
+test_that('a source can be a folder on this computer', {
+  dir <- withr::local_tempdir()
+  src <- file.path(dir, 'data', 'cws')
+  dir.create(src, recursive = TRUE)
+  writeLines('x', file.path(src, 'roads.shp'))
+  writeLines('x', file.path(src, 'roads.dbf'))
+  dir.create(file.path(src, 'snapshots.gdb'))
+  expect_equal(
+    local_disturbance(
+      'cws',
+      c('roads.shp', 'snapshots.gdb'),
+      list(data_in = file.path(dir, 'data'))
+    ),
+    file.path(src, c('roads.shp', 'snapshots.gdb', 'roads.dbf'))
+  )
+  expect_error(local_disturbance(src, 'polys.gpkg', list()), 'Not in .*: polys.gpkg')
+  expect_error(local_disturbance('nowhere', 'a.gpkg', list()), 'folder not found: nowhere')
+
+  # the source's first target reads the folder instead of downloading
+  built <- data.table(build = 'disturb_dens', class = 'road', resolution = 90L)
+  dcfg <- list(sources = list(cws = list(path = 'cws', files = list(list(file = 'roads.shp')))))
+  tl <- targets_disturbance(built, dcfg)
+  first <- tl[[1]]
+  expect_equal(first$settings$name, 'disturb_download_cws')
+  expect_match(deparse(first$command$expr[[1]]), 'local_disturbance')
+})
+
+test_that('a file can be clipped to inside or outside an area', {
+  dir <- withr::local_tempdir()
+  g <- d_grid(dir)
+  crs <- 'EPSG:3154'
+  ## the area: the left half of the grid
+  area <- file.path(dir, 'area.gpkg')
+  sf::st_write(
+    sf::st_sf(
+      name = 'left',
+      geometry = sf::st_sfc(
+        sf::st_polygon(list(rbind(c(0, 0), c(120, 0), c(120, 240), c(0, 240), c(0, 0)))),
+        crs = crs
+      )
+    ),
+    area,
+    quiet = TRUE
+  )
+  ## lines: one crossing the edge, one wholly inside, one wholly outside, one ending on the edge
+  f <- file.path(dir, 'roads.gpkg')
+  ln <- function(x0, x1, y) sf::st_linestring(rbind(c(x0, y), c(x1, y)))
+  sf::st_write(
+    sf::st_sf(
+      id = c('cross', 'in', 'out', 'touch'),
+      geometry = sf::st_sfc(
+        ln(5, 235, 105),
+        ln(5, 100, 45),
+        ln(150, 235, 165),
+        ln(120, 235, 225),
+        crs = crs
+      )
+    ),
+    f,
+    quiet = TRUE
+  )
+  read <- function(keep, out) {
+    fs <- list(
+      file = 'roads.gpkg',
+      category = 'road',
+      keep = 'id',
+      clip = list(area = 'left', keep = keep)
+    )
+    feats <- prep_disturbance_features(
+      f,
+      list(url = 'made-up', files = list(fs)),
+      list(),
+      g$margin,
+      crs,
+      file.path(dir, 'out', out),
+      areas = list(left = area)
+    )
+    x <- sf::st_read(feats, layer = 'disturbance', quiet = TRUE)
+    stats::setNames(as.numeric(sf::st_length(x)), x$id)[order(x$id)]
+  }
+  ## inside: the crossing line cut at x = 120, the touching one left out (a point, not a line)
+  expect_equal(read('inside', 'in.gpkg'), c(cross = 115, `in` = 95))
+  expect_equal(read('outside', 'out.gpkg'), c(cross = 115, out = 85, touch = 115))
+  expect_error(read('beside', 'bad.gpkg'), 'clip keep must be inside or outside')
+  fs <- list(file = 'roads.gpkg', category = 'road', clip = list(area = 'right'))
+  expect_error(
+    prep_disturbance_features(
+      f,
+      list(url = 'made-up', files = list(fs)),
+      list(),
+      g$margin,
+      crs,
+      file.path(dir, 'out', 'none.gpkg'),
+      areas = list(left = area)
+    ),
+    'no area "right"'
+  )
+
+  ## targets: one per area; only sources that clip are given areas
+  built <- data.table(build = 'disturb_dens', class = 'road', resolution = 90L)
+  dcfg <- list(
+    areas = list(left = list(path = 'bounds', file = 'area.gpkg')),
+    sources = list(
+      a = list(url = 'made-up', files = list(list(file = 'a.gpkg', clip = list(area = 'left')))),
+      b = list(url = 'made-up', files = list(list(file = 'b.gpkg')))
+    )
+  )
+  tl <- targets_disturbance(built, dcfg)
+  nms <- purrr::map_chr(tl, function(t) t$settings$name)
+  expect_match(
+    deparse(tl[[which(nms == 'disturb_area_left')]]$command$expr[[1]]),
+    'local_disturbance'
+  )
+  cmd_a <- tl[[which(nms == 'disturb_features_a')]]$command$expr[[1]]
+  cmd_b <- tl[[which(nms == 'disturb_features_b')]]$command$expr[[1]]
+  expect_identical(cmd_a$areas, quote(list(left = disturb_area_left)))
+  expect_null(cmd_b$areas)
+})

@@ -81,6 +81,7 @@ the package's row of the same name.
 | `access` | `public` (the url may be published) or `restricted` (shared with named people only: never publish its url) (required) |
 | `provider`, `terms` | who provided the data, and on what terms (a licence or data-sharing agreement) |
 | `notes` | anything worth knowing about the input |
+| `citation` | optional: the key of the input's entry in the project's bibliography (e.g. `canlad_v1`), for an input manifest or a report's data sources |
 
 ```yaml
 inputs: inputs_NMC.csv
@@ -916,7 +917,10 @@ counts in every year.
 | `disturb_dist` | The mean distance (m) from its 30 m cells to the nearest touched 30 m cell (including those in the margin) |
 
 Each source is a download (`url`: a file, a zip, or a Google Drive folder) and
-the `files` wanted from it. A source's categories can come from a crosswalk
+the `files` wanted from it, or a folder on this computer (`path`: absolute, or
+relative to `paths: data_in`) and the `files` read from it where they are, e.g.
+restricted data the pipeline should not download. Either can come from the
+inputs table (`input: <name>`), which also records the provider and terms. A source's categories can come from a crosswalk
 table (`crosswalk:`, below) instead of each file's `category` or `rules`.
 Each file has:
 
@@ -939,6 +943,34 @@ Each file has:
   `{table: ..., sheet: ..., by: {feature field: table column}, add: column}`.
   Types missing from the table are listed in a warning and sorted by the
   remaining rules.
+- `layer`: optionally, the layer to read (e.g. one of several yearly
+  snapshots in one geodatabase); without it, the file's first layer.
+- `filter`: optionally, a condition written like a rule (`where` and/or
+  `match`, no category); only the features that meet it are used, and the
+  others are not counted in the summary. For example, when two sources
+  overlap, a back-up source can be kept to the areas the main one does not
+  cover: `filter: {where: {Herd_Name: ['', Banff]}}` (`''` = no value).
+- `shift`: optionally, `dx` and `dy` (in the file's units, usually metres)
+  plus a condition as in `filter`; the features that meet it are moved by
+  that much before they are sorted and reprojected. For a source whose
+  features are known to be out of place in part of its area, e.g.
+  `shift: {dx: -36.17, dy: 21.37, where: {Herd_Name: [Banff]}}`.
+- `clip`: optionally, `area` (the name of an area under
+  `landscape: disturbance: areas:`) and `keep` (`inside`, the default, or
+  `outside`), and optionally the area file's `layer` (default the first);
+  only the parts of features inside, or outside, that area are
+  used, after any `shift`. Features crossing the area's edge are cut at it,
+  so a line half inside counts only its inside half (also in the summary).
+  For example, a source used only where another source has no data:
+  `clip: {area: cws_herds, keep: outside, layer: herds_50km}`. Each area is a
+  polygon file, read in place or downloaded like a source (`path` or `url`,
+  or `input:`, and `file`):
+
+  ```yaml
+  disturbance:
+    areas:
+      cws_herds: {path: disturbance/cws, file: boundaries.gdb}
+  ```
 
 `outputs/<project>/disturbance_summary.csv` (target `disturb_summary`) lists,
 for each source and file, how many features of each type went into each
@@ -954,7 +986,8 @@ A crosswalk table says which category each kind of feature goes into, listing
 every value of the fields used, so it can be checked in a spreadsheet by
 people who know the data. Name it on the source (`crosswalk:`, a CSV file in
 the project's settings folder) and leave `category` and `rules` off its files;
-the other file settings (`year`, `keep`, `subtype_field`) stay in the
+the other file settings (`year`, `keep`, `subtype_field`, `layer`, `filter`,
+`shift`, `clip`) stay in the
 YAML. Several sources can share one table (e.g. the Yukon lines and polygons).
 Columns:
 

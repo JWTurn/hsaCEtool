@@ -524,7 +524,9 @@ targets_landcover <- function(built, window_m, web_cue = tar_cue()) {
 #'   outputs/<project>/disturbance_uncovered.csv and stops if there are any
 #'   ([check_disturbance_coverage()]); the layers wait for it. Each source's settings
 #'   are written into its own targets, so changing one source's rules reruns
-#'   only that source.
+#'   only that source. Each area in `areas:` (polygons that files can be
+#'   clipped to) gets a file target, `disturb_area_<name>`, read in place
+#'   (`path`) or downloaded (`url`).
 #' @param built data.table. The layer-table rows with a `build`.
 #'
 #'   With `yukon_merge: build: true`, one download target per Yukon input,
@@ -568,6 +570,28 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
     out <- c(
       out,
       list(download(paste0('disturb_lookup_', nm), lk$url, lk$target_file, nm, lk$refresh))
+    )
+  }
+  # areas files can be clipped to: a folder on this computer, or a download
+  for (nm in names(dcfg$areas)) {
+    ar <- dcfg$areas[[nm]]
+    ar_nm <- paste0('disturb_area_', nm)
+    out <- c(
+      out,
+      list(
+        if (!nzchar(ar$url %||% '') && nzchar(ar$path %||% '')) {
+          tar_target_raw(
+            ar_nm,
+            substitute(
+              local_disturbance(PATH, FILE, cfg_paths),
+              list(PATH = ar$path, FILE = ar$file)
+            ),
+            format = 'file'
+          )
+        } else {
+          download(ar_nm, ar$url, ar$file, file.path('areas', nm), ar$refresh)
+        }
+      )
     )
   }
   # merged Yukon disturbance, built from its inputs (R/yukon_disturbance.R)
@@ -638,38 +662,57 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
       quote(list),
       stats::setNames(purrr::map(paste0('disturb_lookup_', used, recycle0 = TRUE), as.symbol), used)
     ))
+    clipped <- unique(unlist(purrr::map(src$files, function(f) f$clip$area)))
+    areas <- as.call(c(
+      quote(list),
+      stats::setNames(
+        purrr::map(paste0('disturb_area_', clipped, recycle0 = TRUE), as.symbol),
+        clipped
+      )
+    ))
     from_merge <- merged && identical(src$from, 'yukon_merge')
-    if (!from_merge) {
+    # a folder on this computer instead of a download (a url wins, as in get_source())
+    local <- !from_merge && !nzchar(src$url %||% '') && nzchar(src$path %||% '')
+    if (local) {
+      out <- c(
+        out,
+        list(tar_target_raw(
+          dl_nm,
+          substitute(
+            local_disturbance(PATH, FILES, cfg_paths),
+            list(PATH = src$path, FILES = purrr::map_chr(src$files, 'file'))
+          ),
+          format = 'file'
+        ))
+      )
+    } else if (!from_merge) {
       out <- c(
         out,
         list(download(dl_nm, src$url, purrr::map_chr(src$files, 'file'), nm, src$refresh))
       )
     }
-    out <- c(
-      out,
+    prep <- substitute(
+      prep_disturbance_features(
+        DL,
+        SRC,
+        LOOKUPS,
+        template_margin,
+        cfg_project$crs,
+        file.path(landscape_dir, 'disturbance', FILE)
+      ),
       list(
-        tar_target_raw(
-          ft_nm,
-          substitute(
-            prep_disturbance_features(
-              DL,
-              SRC,
-              LOOKUPS,
-              template_margin,
-              cfg_project$crs,
-              file.path(landscape_dir, 'disturbance', FILE)
-            ),
-            list(
-              DL = if (from_merge) quote(yukon_final) else as.symbol(dl_nm),
-              SRC = if (from_merge) src[setdiff(names(src), 'url')] else src,
-              LOOKUPS = lookups,
-              FILE = paste0('features_', nm, '.gpkg')
-            )
-          ),
-          format = 'file'
-        )
+        DL = if (from_merge) quote(yukon_final) else as.symbol(dl_nm),
+        SRC = if (from_merge) src[setdiff(names(src), 'url')] else src,
+        LOOKUPS = lookups,
+        FILE = paste0('features_', nm, '.gpkg')
       )
     )
+    # only sources that clip name their areas, so the others' commands (and results) stay as
+    # they were
+    if (length(clipped) > 0) {
+      prep$areas <- areas
+    }
+    out <- c(out, list(tar_target_raw(ft_nm, prep, format = 'file')))
     features <- c(features, ft_nm)
   }
   all_features <- as.call(c(quote(c), purrr::map(features, as.symbol)))

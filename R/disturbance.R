@@ -37,6 +37,43 @@ download_disturbance <- function(url, files, dir, refresh = FALSE) {
       call. = FALSE
     )
   }
+  with_sidecars(paths)
+}
+
+#' @title Find one disturbance source's files on this computer
+#' @description For a source with `path` instead of `url` (e.g. restricted
+#'   data that may not be downloaded by the pipeline): the files are read where
+#'   they are, nothing is downloaded or copied.
+#' @param path character. The folder holding the files: absolute, or relative
+#'   to the working folder or to `paths$data_in`.
+#' @param files character. The files wanted from the folder (a file, or a
+#'   folder such as a file geodatabase).
+#' @param paths named list. The `paths:` settings (`data_in`).
+#' @return character. The files, with their shapefile companions.
+#' @author Julie W. Turner
+#' @export
+local_disturbance <- function(path, files, paths) {
+  if (!dir.exists(path) && nzchar(paths$data_in %||% '')) {
+    path <- file.path(paths$data_in, path)
+  }
+  if (!dir.exists(path)) {
+    stop('Disturbance folder not found: ', path, call. = FALSE)
+  }
+  out <- file.path(path, files)
+  missing <- !file.exists(out)
+  if (any(missing)) {
+    stop('Not in ', path, ': ', paste(files[missing], collapse = ', '), call. = FALSE)
+  }
+  with_sidecars(out)
+}
+
+#' @title Add shapefiles' companion files
+#' @param paths character. Files.
+#' @return `paths`, then the companions (.shx, .dbf, .prj, .cpg) of any
+#'   shapefiles, so that `format = "file"` targets notice changes to any of them.
+#' @keywords internal
+#' @noRd
+with_sidecars <- function(paths) {
   shp <- tolower(tools::file_ext(paths)) == 'shp'
   sidecars <- as.character(unlist(purrr::map(tools::file_path_sans_ext(paths[shp]), function(b) {
     paste0(b, c('.shx', '.dbf', '.prj', '.cpg'))
@@ -58,19 +95,27 @@ download_disturbance <- function(url, files, dir, refresh = FALSE) {
 #'   `summarize_feature_types()`).
 #' @param files character. From [download_disturbance()].
 #' @param src named list. The source's settings (`landscape: disturbance:
-#'   sources: <name>`): `url` and `files`, each with `file`, `category` or
+#'   sources: <name>`): `url` or `path`, and `files`, each with `file`, `category` or
 #'   `rules`, and optionally `year`, `lookup`, `crs`, `subtype` or
-#'   `subtype_field` (see `disturbance_subtype()`), and `keep`
-#'   (fields copied into the features, e.g. for maps).
+#'   `subtype_field` (see `disturbance_subtype()`), `keep`
+#'   (fields copied into the features, e.g. for maps), `layer` (the layer to
+#'   read; default the first), `filter` (a condition, as in a rule: only
+#'   matching features are used), `shift` (`dx`, `dy` and a condition:
+#'   matching features are moved by `dx`, `dy` in the file's units, before
+#'   reprojecting) and `clip` (`area`, the name of an area file in `areas`, and
+#'   `keep`, `inside` or `outside`: only the parts of features inside, or
+#'   outside, the area are used; see `clip_features()`).
 #' @param lookups named list. Lookup table files by name, from [download_disturbance()].
 #' @param template character. Raster whose extent sets the area kept.
 #' @param crs character. The project's coordinate system.
 #' @param out character. GeoPackage to write.
+#' @param areas named list. Area files (polygons) by name, for files with `clip`;
+#'   from [local_disturbance()] or [download_disturbance()].
 #' @return `out`, with layers "disturbance" (the features: category,
 #'   subtype, year and file) and "summary".
 #' @author Julie W. Turner
 #' @export
-prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
+prep_disturbance_features <- function(files, src, lookups, template, crs, out, areas = list()) {
   reproducible::checkPath(dirname(out), create = TRUE)
   e <- unname(as.vector(terra::ext(terra::rast(template))))
   box <- sf::st_as_sfc(sf::st_bbox(
@@ -85,7 +130,15 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
       stop(fs$file, ' was not downloaded', call. = FALSE)
     }
     lyr <- sf::st_layers(path)
-    geom <- tolower(lyr$geomtype[[1]][1])
+    # the file's first layer, unless it names one (e.g. one of several yearly snapshots)
+    i <- 1L
+    if (!is.null(fs$layer)) {
+      i <- match(fs$layer, lyr$name)
+      if (is.na(i)) {
+        stop(fs$file, ': no layer "', fs$layer, '"', call. = FALSE)
+      }
+    }
+    geom <- tolower(lyr$geomtype[[i]][1])
     # read curved geometries (e.g. MULTISURFACE) as ordinary lines or polygons
     type <- if (grepl('polygon|surface', geom)) {
       6
@@ -94,11 +147,11 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     } else {
       0
     }
-    src_crs <- fs$crs %||% src$crs %||% lyr$crs[[1]]
+    src_crs <- fs$crs %||% src$crs %||% lyr$crs[[i]]
     area <- sf::st_transform(sf::st_segmentize(box, 1000), src_crs)
     x <- sf::st_read(
       path,
-      layer = lyr$name[1],
+      layer = lyr$name[i],
       wkt_filter = sf::st_as_text(area),
       type = type,
       quiet = TRUE
@@ -106,9 +159,32 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     if (is.na(sf::st_crs(x))) {
       sf::st_crs(x) <- src_crs
     }
+    # heights and measures (Z, M) are not used, and GEOS cannot measure XYM geometries
+    x <- sf::st_zm(x)
     d <- data.table::as.data.table(sf::st_drop_geometry(x))
     if (!is.null(fs$lookup)) {
       d <- add_lookup(d, fs$lookup, lookups, fs$file)
+    }
+    # only the features this source is used for (e.g. outside another source's area)
+    if (!is.null(fs$filter)) {
+      kept <- rule_hits(d, fs$filter, fs$file, 'filter')
+      x <- x[kept, ]
+      d <- d[kept]
+    }
+    # move features known to be out of place, in the file's own units
+    if (!is.null(fs$shift)) {
+      s <- fs$shift
+      if (!is.numeric(s$dx) || !is.numeric(s$dy)) {
+        stop(fs$file, ': shift needs numbers dx and dy', call. = FALSE)
+      }
+      moved <- rule_hits(d, s, fs$file, 'shift')
+      g <- sf::st_geometry(x)
+      g[moved] <- sf::st_set_crs(g[moved] + c(s$dx, s$dy), sf::st_crs(g))
+      sf::st_geometry(x) <- g
+    }
+    # only the parts inside (or outside) an area, e.g. where no other source has data
+    if (!is.null(fs$clip)) {
+      sf::st_geometry(x) <- clip_features(sf::st_geometry(x), fs$clip, areas, fs$file, type)
     }
     category <- disturbance_category(d, fs)
     subtype <- disturbance_subtype(d, fs, attr(category, 'rule'))
@@ -151,6 +227,64 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     layer = 'summary',
     quiet = TRUE
   )
+  out
+}
+
+#' @title Keep only the parts of features inside, or outside, an area
+#' @description Features wholly on the kept side are left as they are, those
+#'   wholly on the other side become empty (and are then left out), and those
+#'   crossing the area's edge are cut at it, keeping only the parts of the
+#'   file's own kind (lines or polygons; e.g. not a point where a line only
+#'   touches the edge).
+#' @param g sfc. The features.
+#' @param clip named list. The file's `clip` settings: `area` (a name in
+#'   `areas`), `keep` (`inside`, the default, or `outside`) and optionally
+#'   `layer` (the area file's layer; default the first).
+#' @param areas named list. Area files by name.
+#' @param file character. The features' file, for messages.
+#' @param type integer. The kind of feature read: 5 lines, 6 polygons, 0 other.
+#' @return `g`, clipped.
+#' @keywords internal
+#' @noRd
+clip_features <- function(g, clip, areas, file, type) {
+  keep <- clip$keep %||% 'inside'
+  if (!keep %in% c('inside', 'outside')) {
+    stop(file, ': clip keep must be inside or outside', call. = FALSE)
+  }
+  path <- areas[[clip$area %||% '']]
+  if (is.null(path)) {
+    stop(file, ': no area "', clip$area, '" in landscape: disturbance: areas:', call. = FALSE)
+  }
+  lyr <- clip$layer %||% sf::st_layers(path[1])$name[1]
+  a <- sf::st_zm(sf::st_geometry(sf::st_read(path[1], layer = lyr, quiet = TRUE)))
+  a <- sf::st_union(sf::st_make_valid(sf::st_transform(a, sf::st_crs(g))))
+  hit <- lengths(sf::st_intersects(g, a)) > 0
+  within <- hit
+  within[hit] <- lengths(sf::st_within(g[hit], a)) > 0
+  cross <- which(hit & !within)
+  drop <- if (keep == 'inside') !hit else within
+  want <- c('5' = 'LINESTRING', '6' = 'POLYGON')[as.character(type)]
+  cut <- purrr::map(cross, function(i) {
+    r <- if (keep == 'inside') sf::st_intersection(g[i], a) else sf::st_difference(g[i], a)
+    if (!is.na(want) && length(r) > 0) {
+      if (any(sf::st_is(r, 'GEOMETRYCOLLECTION'))) {
+        r <- suppressWarnings(sf::st_collection_extract(r, want))
+      }
+      # lines have 1 dimension, polygons 2
+      r <- r[!sf::st_is_empty(r) & sf::st_dimension(r) == type - 4]
+      r <- if (length(r) > 0) sf::st_cast(sf::st_union(r), paste0('MULTI', want))
+    }
+    if (length(r) == 0) g[i][0] else r
+  })
+  out <- g
+  out[drop] <- sf::st_sfc(sf::st_geometrycollection(), crs = sf::st_crs(g))
+  for (j in seq_along(cross)) {
+    out[cross[j]] <- if (length(cut[[j]]) > 0) {
+      cut[[j]]
+    } else {
+      sf::st_sfc(sf::st_geometrycollection(), crs = sf::st_crs(g))
+    }
+  }
   out
 }
 
@@ -441,20 +575,7 @@ disturbance_category <- function(d, fs) {
   which_rule <- rep(NA_integer_, nrow(d))
   for (k in seq_along(fs$rules)) {
     rule <- fs$rules[[k]]
-    hit <- is.na(out)
-    for (f in c(names(rule$where), names(rule$match))) {
-      if (!f %in% names(d)) {
-        stop(fs$file, ': no field "', f, '" for the rule giving ', rule$category, call. = FALSE)
-      }
-    }
-    for (f in names(rule$where)) {
-      v <- trimws(as.character(d[[f]]))
-      v[is.na(v)] <- ''
-      hit <- hit & v %in% as.character(unlist(rule$where[[f]]))
-    }
-    for (f in names(rule$match)) {
-      hit <- hit & grepl(rule$match[[f]], as.character(d[[f]]))
-    }
+    hit <- is.na(out) & rule_hits(d, rule, fs$file, paste('the rule giving', rule$category))
     out[hit] <- rule$category
     which_rule[hit] <- k
   }
@@ -468,6 +589,36 @@ disturbance_category <- function(d, fs) {
     )
   }
   structure(out, rule = which_rule)
+}
+
+#' @title Which features meet a condition
+#' @description A condition has `where` (field: value or values), `match`
+#'   (field: pattern, a regular expression), or both; all must hold. None
+#'   matches every feature. In `where`, the value `""` matches a missing value.
+#'   Used by category rules and by a file's `filter` and `shift`.
+#' @param d data.table. The features' attributes.
+#' @param rule named list. The condition (other items are ignored).
+#' @param file character. The file, for messages.
+#' @param what character. What the condition is for, for messages.
+#' @return logical, one per feature.
+#' @keywords internal
+#' @noRd
+rule_hits <- function(d, rule, file, what) {
+  for (f in c(names(rule$where), names(rule$match))) {
+    if (!f %in% names(d)) {
+      stop(file, ': no field "', f, '" for ', what, call. = FALSE)
+    }
+  }
+  hit <- rep(TRUE, nrow(d))
+  for (f in names(rule$where)) {
+    v <- trimws(as.character(d[[f]]))
+    v[is.na(v)] <- ''
+    hit <- hit & v %in% as.character(unlist(rule$where[[f]]))
+  }
+  for (f in names(rule$match)) {
+    hit <- hit & grepl(rule$match[[f]], as.character(d[[f]]))
+  }
+  hit
 }
 
 #' @title Subtype of each feature, within its category

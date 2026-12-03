@@ -514,10 +514,17 @@ landscape:
   # and config/README.md).
   disturbance:
     lookups: {}           # tables the rules can use, e.g. a reclassification spreadsheet
-    sources: {}           # <name>: {url, files: [{file, category or rules, year, lookup,
-                          # subtype or subtype_field}]}; a rule has where (exact values)
-                          # and/or match (regular expression), category, and optionally subtype
-                          # (a finer grouping within the category, e.g. winter roads)
+    areas: {}             # polygons files can be clipped to: <name>: {url or path, file}
+    sources: {}           # <name>: {url or path (a folder), files: [{file, category or rules, year, lookup,
+                          # subtype or subtype_field, layer, filter, shift, clip}]}; a rule has where
+                          # (exact values) and/or match (regular expression), category, and
+                          # optionally subtype (a finer grouping within the category, e.g.
+                          # winter roads). Optional per file: layer (default the first),
+                          # filter (a where/match condition: only matching features are used),
+                          # shift ({dx, dy} plus a where/match condition: matching
+                          # features are moved, in the file's units) and clip ({area: <name>,
+                          # keep: inside or outside, layer}: only the parts of features inside, or
+                          # outside, that area are used)
                           # Categories are your own names (e.g. paved, unpaved); category drop
                           # leaves features out
                           # Downloads are kept in paths: input_cache and not repeated; add
