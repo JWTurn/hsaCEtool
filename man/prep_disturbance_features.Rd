@@ -11,8 +11,12 @@ prep_disturbance_features(files, src, lookups, template, crs, out)
 
 \item{src}{named list. The source's settings (\verb{landscape: disturbance: sources: <name>}): \code{url} or \code{path}, and \code{files}, each with \code{file}, \code{category} or
 \code{rules}, and optionally \code{year}, \code{lookup}, \code{crs}, \code{subtype} or
-\code{subtype_field} (see \code{disturbance_subtype()}), and \code{keep}
-(fields copied into the features, e.g. for maps).}
+\code{subtype_field} (see \code{disturbance_subtype()}), \code{keep}
+(fields copied into the features, e.g. for maps), \code{layer} (the layer to
+read; default the first), \code{filter} (a condition, as in a rule: only
+matching features are used) and \code{shift} (\code{dx}, \code{dy} and a condition:
+matching features are moved by \code{dx}, \code{dy} in the file's units, before
+reprojecting).}
 
 \item{lookups}{named list. Lookup table files by name, from \code{\link[=download_disturbance]{download_disturbance()}}.}
 

@@ -943,6 +943,18 @@ Each file has:
   `{table: ..., sheet: ..., by: {feature field: table column}, add: column}`.
   Types missing from the table are listed in a warning and sorted by the
   remaining rules.
+- `layer`: optionally, the layer to read (e.g. one of several yearly
+  snapshots in one geodatabase); without it, the file's first layer.
+- `filter`: optionally, a condition written like a rule (`where` and/or
+  `match`, no category); only the features that meet it are used, and the
+  others are not counted in the summary. For example, when two sources
+  overlap, a back-up source can be kept to the areas the main one does not
+  cover: `filter: {where: {Herd_Name: ['', Banff]}}` (`''` = no value).
+- `shift`: optionally, `dx` and `dy` (in the file's units, usually metres)
+  plus a condition as in `filter`; the features that meet it are moved by
+  that much before they are sorted and reprojected. For a source whose
+  features are known to be out of place in part of its area, e.g.
+  `shift: {dx: -36.17, dy: 21.37, where: {Herd_Name: [Banff]}}`.
 
 `outputs/<project>/disturbance_summary.csv` (target `disturb_summary`) lists,
 for each source and file, how many features of each type went into each
@@ -958,7 +970,8 @@ A crosswalk table says which category each kind of feature goes into, listing
 every value of the fields used, so it can be checked in a spreadsheet by
 people who know the data. Name it on the source (`crosswalk:`, a CSV file in
 the project's settings folder) and leave `category` and `rules` off its files;
-the other file settings (`year`, `keep`, `subtype_field`) stay in the
+the other file settings (`year`, `keep`, `subtype_field`, `layer`, `filter`,
+`shift`) stay in the
 YAML. Several sources can share one table (e.g. the Yukon lines and polygons).
 Columns:
 

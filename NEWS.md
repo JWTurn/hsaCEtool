@@ -1,9 +1,16 @@
 # hsaCEtool 0.0.0.9000
 
-- Human disturbance sources can be a folder on this computer (`path`,
-  absolute or relative to `paths: data_in`, or from the inputs table) instead
-  of a `url`: its files are read where they are, without downloading (new
-  `local_disturbance()`).
+- Human disturbance sources: three new optional settings for each file under
+  `landscape: disturbance: sources: <name>: files:`. `layer` reads a named
+  layer instead of the first (e.g. one yearly snapshot of several in a
+  geodatabase). `filter` (a `where`/`match` condition, as in a rule) keeps only
+  the features that meet it, e.g. a back-up source used only where the main
+  one has no data. `shift` (`dx`, `dy` and a condition) moves the features that
+  meet it, for a source known to be out of place in part of its area. None is
+  set by default, so results for existing projects are unchanged.
+  A source can also be a folder on this computer (`path`, absolute or relative
+  to `paths: data_in`, or from the inputs table) instead of a `url`: its files
+  are read where they are, without downloading (new `local_disturbance()`).
 
 - Inputs tables can have a `citation` column: the key of each input's entry in
   the project's bibliography, for an input manifest or a report. Like

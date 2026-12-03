@@ -401,6 +401,63 @@ test_that('kept columns and the combined lines and polygons files', {
   expect_equal(nrow(disturbance_cells(c(a, b), 'paved', g$margin)), 18)
 })
 
+test_that('a file can name its layer, keep only some features and move some', {
+  dir <- withr::local_tempdir()
+  g <- d_grid(dir)
+  f <- file.path(dir, 'snapshots.gpkg')
+  line <- function(y) sf::st_linestring(rbind(c(5, y), c(235, y)))
+  sf::st_write(
+    sf::st_sf(Type = 'Highway', Zone = 'A', geometry = sf::st_sfc(line(225), crs = 'EPSG:3154')),
+    f,
+    layer = 'y2010',
+    quiet = TRUE
+  )
+  sf::st_write(
+    sf::st_sf(
+      Type = 'Trail',
+      Zone = c('A', NA, 'B'),
+      geometry = sf::st_sfc(line(105), line(45), line(165), crs = 'EPSG:3154')
+    ),
+    f,
+    layer = 'y2020',
+    append = TRUE,
+    quiet = TRUE
+  )
+  fs <- list(file = 'snapshots.gpkg', category = 'lfother')
+  read <- function(fs, out) {
+    feats <- prep_disturbance_features(
+      f,
+      list(url = 'made-up', files = list(fs)),
+      list(),
+      g$margin,
+      'EPSG:3154',
+      file.path(dir, 'out', out)
+    )
+    sf::st_read(feats, layer = 'disturbance', quiet = TRUE)
+  }
+  ys <- function(x) sort(sf::st_coordinates(x)[, 'Y'])
+
+  # without layer, the first; with it, the one named
+  expect_equal(nrow(read(fs, 'first.gpkg')), 1)
+  fs$layer <- 'y2020'
+  expect_equal(nrow(read(fs, 'named.gpkg')), 3)
+  expect_error(read(modifyList(fs, list(layer = 'y2030')), 'none.gpkg'), 'no layer "y2030"')
+
+  # filter: zone A or no zone ('' = missing); the summary counts only those
+  fs$filter <- list(where = list(Zone = list('', 'A')))
+  x <- read(fs, 'filtered.gpkg')
+  expect_equal(ys(x), c(45, 45, 105, 105))
+  expect_equal(summarize_disturbance(file.path(dir, 'out', 'filtered.gpkg'))$features, 2L)
+
+  # shift: zone A moved up 30 m, the other left in place
+  fs$shift <- list(dx = 0, dy = 30, where = list(Zone = 'A'))
+  expect_equal(ys(read(fs, 'shifted.gpkg')), c(45, 45, 135, 135))
+  fs$shift <- list(dx = '0', dy = 30, where = list(Zone = 'A'))
+  expect_error(read(fs, 'bad.gpkg'), 'shift needs numbers dx and dy')
+  fs$shift <- list(dx = 0, dy = 30, where = list(Herd = 'A'))
+  expect_error(read(fs, 'nofield.gpkg'), 'no field "Herd" for shift')
+})
+
 test_that('a source can be a folder on this computer', {
   dir <- withr::local_tempdir()
   src <- file.path(dir, 'data', 'cws')

@@ -97,8 +97,12 @@ with_sidecars <- function(paths) {
 #' @param src named list. The source's settings (`landscape: disturbance:
 #'   sources: <name>`): `url` or `path`, and `files`, each with `file`, `category` or
 #'   `rules`, and optionally `year`, `lookup`, `crs`, `subtype` or
-#'   `subtype_field` (see `disturbance_subtype()`), and `keep`
-#'   (fields copied into the features, e.g. for maps).
+#'   `subtype_field` (see `disturbance_subtype()`), `keep`
+#'   (fields copied into the features, e.g. for maps), `layer` (the layer to
+#'   read; default the first), `filter` (a condition, as in a rule: only
+#'   matching features are used) and `shift` (`dx`, `dy` and a condition:
+#'   matching features are moved by `dx`, `dy` in the file's units, before
+#'   reprojecting).
 #' @param lookups named list. Lookup table files by name, from [download_disturbance()].
 #' @param template character. Raster whose extent sets the area kept.
 #' @param crs character. The project's coordinate system.
@@ -122,7 +126,15 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
       stop(fs$file, ' was not downloaded', call. = FALSE)
     }
     lyr <- sf::st_layers(path)
-    geom <- tolower(lyr$geomtype[[1]][1])
+    # the file's first layer, unless it names one (e.g. one of several yearly snapshots)
+    i <- 1L
+    if (!is.null(fs$layer)) {
+      i <- match(fs$layer, lyr$name)
+      if (is.na(i)) {
+        stop(fs$file, ': no layer "', fs$layer, '"', call. = FALSE)
+      }
+    }
+    geom <- tolower(lyr$geomtype[[i]][1])
     # read curved geometries (e.g. MULTISURFACE) as ordinary lines or polygons
     type <- if (grepl('polygon|surface', geom)) {
       6
@@ -131,11 +143,11 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     } else {
       0
     }
-    src_crs <- fs$crs %||% src$crs %||% lyr$crs[[1]]
+    src_crs <- fs$crs %||% src$crs %||% lyr$crs[[i]]
     area <- sf::st_transform(sf::st_segmentize(box, 1000), src_crs)
     x <- sf::st_read(
       path,
-      layer = lyr$name[1],
+      layer = lyr$name[i],
       wkt_filter = sf::st_as_text(area),
       type = type,
       quiet = TRUE
@@ -148,6 +160,23 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     d <- data.table::as.data.table(sf::st_drop_geometry(x))
     if (!is.null(fs$lookup)) {
       d <- add_lookup(d, fs$lookup, lookups, fs$file)
+    }
+    # only the features this source is used for (e.g. outside another source's area)
+    if (!is.null(fs$filter)) {
+      kept <- rule_hits(d, fs$filter, fs$file, 'filter')
+      x <- x[kept, ]
+      d <- d[kept]
+    }
+    # move features known to be out of place, in the file's own units
+    if (!is.null(fs$shift)) {
+      s <- fs$shift
+      if (!is.numeric(s$dx) || !is.numeric(s$dy)) {
+        stop(fs$file, ': shift needs numbers dx and dy', call. = FALSE)
+      }
+      moved <- rule_hits(d, s, fs$file, 'shift')
+      g <- sf::st_geometry(x)
+      g[moved] <- sf::st_set_crs(g[moved] + c(s$dx, s$dy), sf::st_crs(g))
+      sf::st_geometry(x) <- g
     }
     category <- disturbance_category(d, fs)
     subtype <- disturbance_subtype(d, fs, attr(category, 'rule'))
@@ -480,20 +509,7 @@ disturbance_category <- function(d, fs) {
   which_rule <- rep(NA_integer_, nrow(d))
   for (k in seq_along(fs$rules)) {
     rule <- fs$rules[[k]]
-    hit <- is.na(out)
-    for (f in c(names(rule$where), names(rule$match))) {
-      if (!f %in% names(d)) {
-        stop(fs$file, ': no field "', f, '" for the rule giving ', rule$category, call. = FALSE)
-      }
-    }
-    for (f in names(rule$where)) {
-      v <- trimws(as.character(d[[f]]))
-      v[is.na(v)] <- ''
-      hit <- hit & v %in% as.character(unlist(rule$where[[f]]))
-    }
-    for (f in names(rule$match)) {
-      hit <- hit & grepl(rule$match[[f]], as.character(d[[f]]))
-    }
+    hit <- is.na(out) & rule_hits(d, rule, fs$file, paste('the rule giving', rule$category))
     out[hit] <- rule$category
     which_rule[hit] <- k
   }
@@ -507,6 +523,36 @@ disturbance_category <- function(d, fs) {
     )
   }
   structure(out, rule = which_rule)
+}
+
+#' @title Which features meet a condition
+#' @description A condition has `where` (field: value or values), `match`
+#'   (field: pattern, a regular expression), or both; all must hold. None
+#'   matches every feature. In `where`, the value `""` matches a missing value.
+#'   Used by category rules and by a file's `filter` and `shift`.
+#' @param d data.table. The features' attributes.
+#' @param rule named list. The condition (other items are ignored).
+#' @param file character. The file, for messages.
+#' @param what character. What the condition is for, for messages.
+#' @return logical, one per feature.
+#' @keywords internal
+#' @noRd
+rule_hits <- function(d, rule, file, what) {
+  for (f in c(names(rule$where), names(rule$match))) {
+    if (!f %in% names(d)) {
+      stop(file, ': no field "', f, '" for ', what, call. = FALSE)
+    }
+  }
+  hit <- rep(TRUE, nrow(d))
+  for (f in names(rule$where)) {
+    v <- trimws(as.character(d[[f]]))
+    v[is.na(v)] <- ''
+    hit <- hit & v %in% as.character(unlist(rule$where[[f]]))
+  }
+  for (f in names(rule$match)) {
+    hit <- hit & grepl(rule$match[[f]], as.character(d[[f]]))
+  }
+  hit
 }
 
 #' @title Subtype of each feature, within its category
