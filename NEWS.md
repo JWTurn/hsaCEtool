@@ -1,5 +1,10 @@
 # hsaCEtool 0.0.0.9000
 
+- Human disturbance sources can be a folder on this computer (`path`,
+  absolute or relative to `paths: data_in`, or from the inputs table) instead
+  of a `url`: its files are read where they are, without downloading (new
+  `local_disturbance()`).
+
 - Inputs tables can have a `citation` column: the key of each input's entry in
   the project's bibliography, for an input manifest or a report. Like
   `provider` and `terms`, it never reaches the pipeline.

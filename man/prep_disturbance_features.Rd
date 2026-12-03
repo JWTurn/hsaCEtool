@@ -9,7 +9,7 @@ prep_disturbance_features(files, src, lookups, template, crs, out)
 \arguments{
 \item{files}{character. From \code{\link[=download_disturbance]{download_disturbance()}}.}
 
-\item{src}{named list. The source's settings (\verb{landscape: disturbance: sources: <name>}): \code{url} and \code{files}, each with \code{file}, \code{category} or
+\item{src}{named list. The source's settings (\verb{landscape: disturbance: sources: <name>}): \code{url} or \code{path}, and \code{files}, each with \code{file}, \code{category} or
 \code{rules}, and optionally \code{year}, \code{lookup}, \code{crs}, \code{subtype} or
 \code{subtype_field} (see \code{disturbance_subtype()}), and \code{keep}
 (fields copied into the features, e.g. for maps).}

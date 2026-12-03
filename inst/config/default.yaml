@@ -514,8 +514,8 @@ landscape:
   # and config/README.md).
   disturbance:
     lookups: {}           # tables the rules can use, e.g. a reclassification spreadsheet
-    sources: {}           # <name>: {url, files: [{file, category or rules, year, lookup,
-                          # subtype or subtype_field}]}; a rule has where (exact values)
+    sources: {}           # <name>: {url or path (a folder), files: [{file, category or rules, year,
+                          # lookup, subtype or subtype_field}]}; a rule has where (exact values)
                           # and/or match (regular expression), category, and optionally subtype
                           # (a finer grouping within the category, e.g. winter roads)
                           # Categories are your own names (e.g. paved, unpaved); category drop

@@ -37,6 +37,43 @@ download_disturbance <- function(url, files, dir, refresh = FALSE) {
       call. = FALSE
     )
   }
+  with_sidecars(paths)
+}
+
+#' @title Find one disturbance source's files on this computer
+#' @description For a source with `path` instead of `url` (e.g. restricted
+#'   data that may not be downloaded by the pipeline): the files are read where
+#'   they are, nothing is downloaded or copied.
+#' @param path character. The folder holding the files: absolute, or relative
+#'   to the working folder or to `paths$data_in`.
+#' @param files character. The files wanted from the folder (a file, or a
+#'   folder such as a file geodatabase).
+#' @param paths named list. The `paths:` settings (`data_in`).
+#' @return character. The files, with their shapefile companions.
+#' @author Julie W. Turner
+#' @export
+local_disturbance <- function(path, files, paths) {
+  if (!dir.exists(path) && nzchar(paths$data_in %||% '')) {
+    path <- file.path(paths$data_in, path)
+  }
+  if (!dir.exists(path)) {
+    stop('Disturbance folder not found: ', path, call. = FALSE)
+  }
+  out <- file.path(path, files)
+  missing <- !file.exists(out)
+  if (any(missing)) {
+    stop('Not in ', path, ': ', paste(files[missing], collapse = ', '), call. = FALSE)
+  }
+  with_sidecars(out)
+}
+
+#' @title Add shapefiles' companion files
+#' @param paths character. Files.
+#' @return `paths`, then the companions (.shx, .dbf, .prj, .cpg) of any
+#'   shapefiles, so that `format = "file"` targets notice changes to any of them.
+#' @keywords internal
+#' @noRd
+with_sidecars <- function(paths) {
   shp <- tolower(tools::file_ext(paths)) == 'shp'
   sidecars <- as.character(unlist(purrr::map(tools::file_path_sans_ext(paths[shp]), function(b) {
     paste0(b, c('.shx', '.dbf', '.prj', '.cpg'))
@@ -58,7 +95,7 @@ download_disturbance <- function(url, files, dir, refresh = FALSE) {
 #'   `summarize_feature_types()`).
 #' @param files character. From [download_disturbance()].
 #' @param src named list. The source's settings (`landscape: disturbance:
-#'   sources: <name>`): `url` and `files`, each with `file`, `category` or
+#'   sources: <name>`): `url` or `path`, and `files`, each with `file`, `category` or
 #'   `rules`, and optionally `year`, `lookup`, `crs`, `subtype` or
 #'   `subtype_field` (see `disturbance_subtype()`), and `keep`
 #'   (fields copied into the features, e.g. for maps).

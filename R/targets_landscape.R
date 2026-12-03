@@ -639,7 +639,21 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
       stats::setNames(purrr::map(paste0('disturb_lookup_', used, recycle0 = TRUE), as.symbol), used)
     ))
     from_merge <- merged && identical(src$from, 'yukon_merge')
-    if (!from_merge) {
+    # a folder on this computer instead of a download (a url wins, as in get_source())
+    local <- !from_merge && !nzchar(src$url %||% '') && nzchar(src$path %||% '')
+    if (local) {
+      out <- c(
+        out,
+        list(tar_target_raw(
+          dl_nm,
+          substitute(
+            local_disturbance(PATH, FILES, cfg_paths),
+            list(PATH = src$path, FILES = purrr::map_chr(src$files, 'file'))
+          ),
+          format = 'file'
+        ))
+      )
+    } else if (!from_merge) {
       out <- c(
         out,
         list(download(dl_nm, src$url, purrr::map_chr(src$files, 'file'), nm, src$refresh))

@@ -400,3 +400,30 @@ test_that('kept columns and the combined lines and polygons files', {
   # sources with different kept columns stack fine for the cells
   expect_equal(nrow(disturbance_cells(c(a, b), 'paved', g$margin)), 18)
 })
+
+test_that('a source can be a folder on this computer', {
+  dir <- withr::local_tempdir()
+  src <- file.path(dir, 'data', 'cws')
+  dir.create(src, recursive = TRUE)
+  writeLines('x', file.path(src, 'roads.shp'))
+  writeLines('x', file.path(src, 'roads.dbf'))
+  dir.create(file.path(src, 'snapshots.gdb'))
+  expect_equal(
+    local_disturbance(
+      'cws',
+      c('roads.shp', 'snapshots.gdb'),
+      list(data_in = file.path(dir, 'data'))
+    ),
+    file.path(src, c('roads.shp', 'snapshots.gdb', 'roads.dbf'))
+  )
+  expect_error(local_disturbance(src, 'polys.gpkg', list()), 'Not in .*: polys.gpkg')
+  expect_error(local_disturbance('nowhere', 'a.gpkg', list()), 'folder not found: nowhere')
+
+  # the source's first target reads the folder instead of downloading
+  built <- data.table(build = 'disturb_dens', class = 'road', resolution = 90L)
+  dcfg <- list(sources = list(cws = list(path = 'cws', files = list(list(file = 'roads.shp')))))
+  tl <- targets_disturbance(built, dcfg)
+  first <- tl[[1]]
+  expect_equal(first$settings$name, 'disturb_download_cws')
+  expect_match(deparse(first$command$expr[[1]]), 'local_disturbance')
+})

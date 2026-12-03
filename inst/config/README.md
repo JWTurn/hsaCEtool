@@ -917,7 +917,10 @@ counts in every year.
 | `disturb_dist` | The mean distance (m) from its 30 m cells to the nearest touched 30 m cell (including those in the margin) |
 
 Each source is a download (`url`: a file, a zip, or a Google Drive folder) and
-the `files` wanted from it. A source's categories can come from a crosswalk
+the `files` wanted from it, or a folder on this computer (`path`: absolute, or
+relative to `paths: data_in`) and the `files` read from it where they are, e.g.
+restricted data the pipeline should not download. Either can come from the
+inputs table (`input: <name>`), which also records the provider and terms. A source's categories can come from a crosswalk
 table (`crosswalk:`, below) instead of each file's `category` or `rules`.
 Each file has:
 
