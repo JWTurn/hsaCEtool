@@ -100,18 +100,22 @@ with_sidecars <- function(paths) {
 #'   `subtype_field` (see `disturbance_subtype()`), `keep`
 #'   (fields copied into the features, e.g. for maps), `layer` (the layer to
 #'   read; default the first), `filter` (a condition, as in a rule: only
-#'   matching features are used) and `shift` (`dx`, `dy` and a condition:
+#'   matching features are used), `shift` (`dx`, `dy` and a condition:
 #'   matching features are moved by `dx`, `dy` in the file's units, before
-#'   reprojecting).
+#'   reprojecting) and `clip` (`area`, the name of an area file in `areas`, and
+#'   `keep`, `inside` or `outside`: only the parts of features inside, or
+#'   outside, the area are used; see `clip_features()`).
 #' @param lookups named list. Lookup table files by name, from [download_disturbance()].
 #' @param template character. Raster whose extent sets the area kept.
 #' @param crs character. The project's coordinate system.
 #' @param out character. GeoPackage to write.
+#' @param areas named list. Area files (polygons) by name, for files with `clip`;
+#'   from [local_disturbance()] or [download_disturbance()].
 #' @return `out`, with layers "disturbance" (the features: category,
 #'   subtype, year and file) and "summary".
 #' @author Julie W. Turner
 #' @export
-prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
+prep_disturbance_features <- function(files, src, lookups, template, crs, out, areas = list()) {
   reproducible::checkPath(dirname(out), create = TRUE)
   e <- unname(as.vector(terra::ext(terra::rast(template))))
   box <- sf::st_as_sfc(sf::st_bbox(
@@ -178,6 +182,10 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
       g[moved] <- sf::st_set_crs(g[moved] + c(s$dx, s$dy), sf::st_crs(g))
       sf::st_geometry(x) <- g
     }
+    # only the parts inside (or outside) an area, e.g. where no other source has data
+    if (!is.null(fs$clip)) {
+      sf::st_geometry(x) <- clip_features(sf::st_geometry(x), fs$clip, areas, fs$file, type)
+    }
     category <- disturbance_category(d, fs)
     subtype <- disturbance_subtype(d, fs, attr(category, 'rule'))
     year <- feature_year(d, unlist(fs$year), fs$file)
@@ -219,6 +227,64 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     layer = 'summary',
     quiet = TRUE
   )
+  out
+}
+
+#' @title Keep only the parts of features inside, or outside, an area
+#' @description Features wholly on the kept side are left as they are, those
+#'   wholly on the other side become empty (and are then left out), and those
+#'   crossing the area's edge are cut at it, keeping only the parts of the
+#'   file's own kind (lines or polygons; e.g. not a point where a line only
+#'   touches the edge).
+#' @param g sfc. The features.
+#' @param clip named list. The file's `clip` settings: `area` (a name in
+#'   `areas`), `keep` (`inside`, the default, or `outside`) and optionally
+#'   `layer` (the area file's layer; default the first).
+#' @param areas named list. Area files by name.
+#' @param file character. The features' file, for messages.
+#' @param type integer. The kind of feature read: 5 lines, 6 polygons, 0 other.
+#' @return `g`, clipped.
+#' @keywords internal
+#' @noRd
+clip_features <- function(g, clip, areas, file, type) {
+  keep <- clip$keep %||% 'inside'
+  if (!keep %in% c('inside', 'outside')) {
+    stop(file, ': clip keep must be inside or outside', call. = FALSE)
+  }
+  path <- areas[[clip$area %||% '']]
+  if (is.null(path)) {
+    stop(file, ': no area "', clip$area, '" in landscape: disturbance: areas:', call. = FALSE)
+  }
+  lyr <- clip$layer %||% sf::st_layers(path[1])$name[1]
+  a <- sf::st_zm(sf::st_geometry(sf::st_read(path[1], layer = lyr, quiet = TRUE)))
+  a <- sf::st_union(sf::st_make_valid(sf::st_transform(a, sf::st_crs(g))))
+  hit <- lengths(sf::st_intersects(g, a)) > 0
+  within <- hit
+  within[hit] <- lengths(sf::st_within(g[hit], a)) > 0
+  cross <- which(hit & !within)
+  drop <- if (keep == 'inside') !hit else within
+  want <- c('5' = 'LINESTRING', '6' = 'POLYGON')[as.character(type)]
+  cut <- purrr::map(cross, function(i) {
+    r <- if (keep == 'inside') sf::st_intersection(g[i], a) else sf::st_difference(g[i], a)
+    if (!is.na(want) && length(r) > 0) {
+      if (any(sf::st_is(r, 'GEOMETRYCOLLECTION'))) {
+        r <- suppressWarnings(sf::st_collection_extract(r, want))
+      }
+      # lines have 1 dimension, polygons 2
+      r <- r[!sf::st_is_empty(r) & sf::st_dimension(r) == type - 4]
+      r <- if (length(r) > 0) sf::st_cast(sf::st_union(r), paste0('MULTI', want))
+    }
+    if (length(r) == 0) g[i][0] else r
+  })
+  out <- g
+  out[drop] <- sf::st_sfc(sf::st_geometrycollection(), crs = sf::st_crs(g))
+  for (j in seq_along(cross)) {
+    out[cross[j]] <- if (length(cut[[j]]) > 0) {
+      cut[[j]]
+    } else {
+      sf::st_sfc(sf::st_geometrycollection(), crs = sf::st_crs(g))
+    }
+  }
   out
 }
 

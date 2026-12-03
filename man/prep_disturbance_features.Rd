@@ -4,7 +4,15 @@
 \alias{prep_disturbance_features}
 \title{Sort one source's features into categories, with the year each was built}
 \usage{
-prep_disturbance_features(files, src, lookups, template, crs, out)
+prep_disturbance_features(
+  files,
+  src,
+  lookups,
+  template,
+  crs,
+  out,
+  areas = list()
+)
 }
 \arguments{
 \item{files}{character. From \code{\link[=download_disturbance]{download_disturbance()}}.}
@@ -14,9 +22,11 @@ prep_disturbance_features(files, src, lookups, template, crs, out)
 \code{subtype_field} (see \code{disturbance_subtype()}), \code{keep}
 (fields copied into the features, e.g. for maps), \code{layer} (the layer to
 read; default the first), \code{filter} (a condition, as in a rule: only
-matching features are used) and \code{shift} (\code{dx}, \code{dy} and a condition:
+matching features are used), \code{shift} (\code{dx}, \code{dy} and a condition:
 matching features are moved by \code{dx}, \code{dy} in the file's units, before
-reprojecting).}
+reprojecting) and \code{clip} (\code{area}, the name of an area file in \code{areas}, and
+\code{keep}, \code{inside} or \code{outside}: only the parts of features inside, or
+outside, the area are used; see \code{clip_features()}).}
 
 \item{lookups}{named list. Lookup table files by name, from \code{\link[=download_disturbance]{download_disturbance()}}.}
 
@@ -25,6 +35,9 @@ reprojecting).}
 \item{crs}{character. The project's coordinate system.}
 
 \item{out}{character. GeoPackage to write.}
+
+\item{areas}{named list. Area files (polygons) by name, for files with \code{clip};
+from \code{\link[=local_disturbance]{local_disturbance()}} or \code{\link[=download_disturbance]{download_disturbance()}}.}
 }
 \value{
 \code{out}, with layers "disturbance" (the features: category,

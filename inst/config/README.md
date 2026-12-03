@@ -955,6 +955,22 @@ Each file has:
   that much before they are sorted and reprojected. For a source whose
   features are known to be out of place in part of its area, e.g.
   `shift: {dx: -36.17, dy: 21.37, where: {Herd_Name: [Banff]}}`.
+- `clip`: optionally, `area` (the name of an area under
+  `landscape: disturbance: areas:`) and `keep` (`inside`, the default, or
+  `outside`), and optionally the area file's `layer` (default the first);
+  only the parts of features inside, or outside, that area are
+  used, after any `shift`. Features crossing the area's edge are cut at it,
+  so a line half inside counts only its inside half (also in the summary).
+  For example, a source used only where another source has no data:
+  `clip: {area: cws_herds, keep: outside, layer: herds_50km}`. Each area is a
+  polygon file, read in place or downloaded like a source (`path` or `url`,
+  or `input:`, and `file`):
+
+  ```yaml
+  disturbance:
+    areas:
+      cws_herds: {path: disturbance/cws, file: boundaries.gdb}
+  ```
 
 `outputs/<project>/disturbance_summary.csv` (target `disturb_summary`) lists,
 for each source and file, how many features of each type went into each
@@ -971,7 +987,7 @@ every value of the fields used, so it can be checked in a spreadsheet by
 people who know the data. Name it on the source (`crosswalk:`, a CSV file in
 the project's settings folder) and leave `category` and `rules` off its files;
 the other file settings (`year`, `keep`, `subtype_field`, `layer`, `filter`,
-`shift`) stay in the
+`shift`, `clip`) stay in the
 YAML. Several sources can share one table (e.g. the Yukon lines and polygons).
 Columns:
 
