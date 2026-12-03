@@ -1,5 +1,9 @@
 # hsaCEtool 0.0.0.9000
 
+- Inputs tables can have a `citation` column: the key of each input's entry in
+  the project's bibliography, for an input manifest or a report. Like
+  `provider` and `terms`, it never reaches the pipeline.
+
 - Pre-CanLaD v2 (1950-1984 Landsat disturbance, released with SCANFI v2 in
   2026) can replace the 1965-1984 CanLaD maps for harvest, through two rows in
   a project's own inputs table (see the config README, "Harvest"). New setting

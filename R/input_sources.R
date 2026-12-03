@@ -14,7 +14,8 @@ input_table_cols <- c(
   'access',
   'provider',
   'terms',
-  'notes'
+  'notes',
+  'citation'
 )
 
 # the columns that say where the file is, put into the settings
@@ -37,6 +38,8 @@ input_file_cols <- c('url', 'path', 'target_file', 'archive')
 #'     \item{provider, terms}{who provided the data and on what terms (e.g. a
 #'       licence or data-sharing agreement)}
 #'     \item{notes}{anything worth knowing about the input}
+#'     \item{citation}{optional: the key of the input's entry in the project's
+#'       bibliography, for an input manifest or a report}
 #'   }
 #'   Only `url`, `path`, `target_file` and `archive` reach the pipeline; the
 #'   other columns are a record of where the inputs come from, so editing them

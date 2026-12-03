@@ -133,4 +133,6 @@ test_that('an inputs table with problems is reported row by row', {
   expect_match(err$message, 'listed twice: rows 6', fixed = TRUE)
   write_inputs(dir, c('name,url,access,licence', 'a,https://example.org/a,public,x'))
   expect_error(read_inputs_table(file.path(dir, 'inputs_TEST.csv')), 'unknown columns: licence')
+  write_inputs(dir, c('name,url,access,citation', 'a,https://example.org/a,public,canlad_v1'))
+  expect_equal(read_inputs_table(file.path(dir, 'inputs_TEST.csv'))$citation, 'canlad_v1')
 })

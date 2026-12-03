@@ -81,6 +81,7 @@ the package's row of the same name.
 | `access` | `public` (the url may be published) or `restricted` (shared with named people only: never publish its url) (required) |
 | `provider`, `terms` | who provided the data, and on what terms (a licence or data-sharing agreement) |
 | `notes` | anything worth knowing about the input |
+| `citation` | optional: the key of the input's entry in the project's bibliography (e.g. `canlad_v1`), for an input manifest or a report's data sources |
 
 ```yaml
 inputs: inputs_NMC.csv
