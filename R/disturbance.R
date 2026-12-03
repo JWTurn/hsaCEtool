@@ -106,6 +106,8 @@ prep_disturbance_features <- function(files, src, lookups, template, crs, out) {
     if (is.na(sf::st_crs(x))) {
       sf::st_crs(x) <- src_crs
     }
+    # heights and measures (Z, M) are not used, and GEOS cannot measure XYM geometries
+    x <- sf::st_zm(x)
     d <- data.table::as.data.table(sf::st_drop_geometry(x))
     if (!is.null(fs$lookup)) {
       d <- add_lookup(d, fs$lookup, lookups, fs$file)
