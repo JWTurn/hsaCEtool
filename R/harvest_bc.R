@@ -61,10 +61,93 @@ download_bc_cutblocks <- function(
   prep_cutblock_polygons(x, crs, out, year_column, keep_columns)
 }
 
+#' @title Read BC cutblocks over the template from a downloaded file
+#' @description Like [download_bc_cutblocks()], but from the whole-province
+#'   file (e.g. the record's "Consolidated Cutblocks Complete Download",
+#'   `Cut_Block_all_BC.zip`) instead of a catalogue query: the file is
+#'   downloaded once to `cache` and read from there, so a change to the
+#'   catalogue record's description does not read the cutblocks again, and a
+#'   dropped connection mid-query cannot stop the pipeline. To use a newer
+#'   release, delete the cached copy or give the new file's address. Reads the
+#'   cutblocks whose outlines overlap the extent of `template`, then passes
+#'   them to [prep_cutblock_polygons()]. Does not need `bcdata`.
+#' @param source character. Web address or path of the file (zip, geodatabase
+#'   or GeoPackage).
+#' @param target_file character or NULL. File inside a zip to read (NULL: the
+#'   zip's one geodatabase, or its one top-level file).
+#' @param layer character or NULL. Layer to read (NULL: the only one).
+#' @param cache character. Folder the download is kept in (`paths:
+#'   input_cache`); a copy already there under the same file name is used.
+#' @inheritParams download_bc_cutblocks
+#' @return `out`.
+#' @author Julie W. Turner
+#' @export
+read_bc_cutblocks_file <- function(
+  source,
+  template,
+  crs,
+  out,
+  year_column = 'HARVEST_START_YEAR_CALENDAR',
+  keep_columns = c('OPENING_ID', 'PERCENT_CLEARCUT', 'PERCENT_PARTIAL_CUT', 'DATA_SOURCE'),
+  target_file = NULL,
+  layer = NULL,
+  cache = 'inputs'
+) {
+  if (!file.exists(source)) {
+    reproducible::checkPath(cache, create = TRUE)
+    dest <- file.path(cache, basename(source))
+    if (!file.exists(dest)) {
+      download_parallel(source, dest)
+    }
+    source <- dest
+  }
+  dsn <- if (grepl('\\.zip$', source)) {
+    paste0('/vsizip/', source, '/', target_file %||% zip_target(source))
+  } else {
+    source
+  }
+  info <- sf::st_layers(dsn)
+  if (is.null(layer)) {
+    if (length(info$name) != 1) {
+      stop(
+        'The cutblock file has ',
+        length(info$name),
+        ' layers; name one with layer: ',
+        paste(info$name, collapse = ', '),
+        call. = FALSE
+      )
+    }
+    layer <- info$name
+  }
+  crs_src <- info$crs[[match(layer, info$name)]]
+  area <- sf::st_as_sfc(sf::st_bbox(terra::rast(template))) |>
+    sf::st_transform(crs_src)
+  x <- sf::st_read(
+    dsn,
+    layer = layer,
+    wkt_filter = sf::st_as_text(sf::st_as_sfc(sf::st_bbox(area))),
+    quiet = TRUE
+  )
+  prep_cutblock_polygons(x, crs, out, year_column, keep_columns)
+}
+
+#' @title Whether BC cutblocks come from a file
+#' @description The cutblock settings name a file, not a catalogue record:
+#'   a `path`, or a `url` ending in .zip, .gdb or .gpkg.
+#' @param bc named list. `landscape: harvest: bc_cutblocks`.
+#' @return logical.
+#' @keywords internal
+#' @noRd
+bc_cutblocks_from_file <- function(bc) {
+  !is.null(bc$path) || grepl('\\.(zip|gdb|gpkg)$', bc$url %||% '', ignore.case = TRUE)
+}
+
 #' @title Cutblock polygons with their year, in the project's coordinate system
 #' @description Keeps the cutblocks with a harvest year, as column `year`, and
 #'   the `keep_columns` they have, and writes them to one GeoPackage (layer
-#'   `harvest`), so later steps only rerun when the cutblocks change.
+#'   `harvest`), so later steps only rerun when the cutblocks change. Columns
+#'   are matched whatever their case (the province-wide file has `Data_Source`,
+#'   the catalogue `DATA_SOURCE`) and written under their `keep_columns` names.
 #' @param x sf. Cutblock polygons, e.g. from the BC Data Catalogue.
 #' @inheritParams download_bc_cutblocks
 #' @return `out`.
@@ -81,8 +164,10 @@ prep_cutblock_polygons <- function(
     stop('The cutblocks have no column ', year_column, call. = FALSE)
   }
   reproducible::checkPath(dirname(out), create = TRUE)
-  keep <- intersect(keep_columns, names(x))
-  d <- sf::st_drop_geometry(x)[keep]
+  attrs <- sf::st_drop_geometry(x)
+  have <- match(toupper(keep_columns), toupper(names(attrs)))
+  keep <- keep_columns[!is.na(have)]
+  d <- stats::setNames(attrs[have[!is.na(have)]], keep)
   d$year <- suppressWarnings(as.integer(sf::st_drop_geometry(x)[[year_column]]))
   blocks <- sf::st_sf(d, geometry = sf::st_geometry(x))
   blocks <- blocks[!is.na(blocks$year), ]

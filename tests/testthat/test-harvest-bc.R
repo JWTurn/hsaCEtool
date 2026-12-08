@@ -57,6 +57,85 @@ test_that('prep_cutblock_polygons keeps blocks with a year, in the project syste
   )
 })
 
+test_that('prep_cutblock_polygons matches kept columns whatever their case', {
+  dir <- withr::local_tempdir()
+  x <- toy_cutblocks()
+  x$Data_Source <- 'RESULTS'
+  out <- prep_cutblock_polygons(x, 'EPSG:3154', file.path(dir, 'cb.gpkg'))
+  y <- sf::st_read(out, layer = 'harvest', quiet = TRUE)
+  expect_equal(unique(y$DATA_SOURCE), 'RESULTS')
+  expect_false('Data_Source' %in% names(y))
+})
+
+test_that('read_bc_cutblocks_file reads a zipped file over the template, from the cache', {
+  dir <- withr::local_tempdir()
+  tf <- toy_template(dir)
+  # a far-away block, outside the template, is left out
+  far <- sf::st_sf(
+    HARVEST_START_YEAR_CALENDAR = 2001,
+    PERCENT_PARTIAL_CUT = 0,
+    OTHER = 'z',
+    geometry = sf::st_transform(
+      sf::st_sfc(
+        sf::st_polygon(list(rbind(
+          c(600000, 6800000),
+          c(600060, 6800000),
+          c(600060, 6800060),
+          c(600000, 6800060),
+          c(600000, 6800000)
+        ))),
+        crs = 'EPSG:3154'
+      ),
+      3005
+    )
+  )
+  blocks <- rbind(toy_cutblocks(), far)
+  src_dir <- file.path(dir, 'src')
+  dir.create(src_dir)
+  gpkg <- file.path(src_dir, 'all_bc.gpkg')
+  sf::st_write(blocks, gpkg, layer = 'blocks', quiet = TRUE)
+  sf::st_write(blocks[1, ], gpkg, layer = 'other', quiet = TRUE)
+  zip <- file.path(dir, 'all_bc.zip')
+  withr::with_dir(src_dir, utils::zip(zip, 'all_bc.gpkg', flags = '-q'))
+
+  expect_error(
+    read_bc_cutblocks_file(zip, tf, 'EPSG:3154', file.path(dir, 'cb.gpkg'), cache = dir),
+    'name one with layer'
+  )
+  out <- read_bc_cutblocks_file(
+    zip,
+    tf,
+    'EPSG:3154',
+    file.path(dir, 'cb.gpkg'),
+    layer = 'blocks',
+    cache = dir
+  )
+  x <- sf::st_read(out, layer = 'harvest', quiet = TRUE)
+  expect_equal(sort(x$year), c(2010L, 2010L, 2015L))
+  # a web address is read from the cache when a file of the same name is there (no download)
+  cache <- file.path(dir, 'cache')
+  dir.create(cache)
+  file.copy(zip, file.path(cache, 'all_bc.zip'))
+  out2 <- read_bc_cutblocks_file(
+    'https://example.invalid/data/all_bc.zip',
+    tf,
+    'EPSG:3154',
+    file.path(dir, 'cb2.gpkg'),
+    layer = 'blocks',
+    cache = cache
+  )
+  expect_equal(nrow(sf::st_read(out2, layer = 'harvest', quiet = TRUE)), 3)
+})
+
+test_that('bc_cutblocks_from_file tells a file from a catalogue record', {
+  expect_false(bc_cutblocks_from_file(list(
+    url = 'https://catalogue.data.gov.bc.ca/dataset/b1b647a6-f271-42e0-9cd0-89ec24bce9f7'
+  )))
+  expect_true(bc_cutblocks_from_file(list(url = 'https://x/Cut_Block_all_BC.zip')))
+  expect_true(bc_cutblocks_from_file(list(path = 'local/cutblocks.gdb')))
+  expect_false(bc_cutblocks_from_file(NULL))
+})
+
 test_that('cutblock_cells gives each harvested cell once per year, by cell centre', {
   dir <- withr::local_tempdir()
   tf <- toy_template(dir)
@@ -101,6 +180,16 @@ test_that('targets_harvest: CanLaD by default, with its targets unchanged', {
       'harvest_bc_parts',
       'harvest_history'
     )
+  )
+  bc_file <- nm(targets_harvest(
+    built,
+    need_history = TRUE,
+    source = 'bc_cutblocks',
+    bc_from_file = TRUE
+  ))
+  expect_equal(
+    bc_file,
+    c('harvest_bc_blocks', 'harvest_bc_years', 'harvest_bc_parts', 'harvest_history')
   )
   expect_error(targets_harvest(built, need_history = TRUE, source = 'nope'))
 })

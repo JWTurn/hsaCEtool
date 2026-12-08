@@ -32,7 +32,9 @@ stand-replacing).}
 \description{
 Keeps the cutblocks with a harvest year, as column \code{year}, and
 the \code{keep_columns} they have, and writes them to one GeoPackage (layer
-\code{harvest}), so later steps only rerun when the cutblocks change.
+\code{harvest}), so later steps only rerun when the cutblocks change. Columns
+are matched whatever their case (the province-wide file has \code{Data_Source},
+the catalogue \code{DATA_SOURCE}) and written under their \code{keep_columns} names.
 }
 \author{
 Julie W. Turner

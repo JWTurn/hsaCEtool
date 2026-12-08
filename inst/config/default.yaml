@@ -317,7 +317,11 @@ landscape:
                             # becomes this year (its read-me: 1955). Unset: those cells are
                             # left out. (Not set here, so projects without it do not rerun.)
     bc_cutblocks:         # used with source: bc_cutblocks
-      input: bc_cutblocks # in the inputs table (BC Data Catalogue record)
+      input: bc_cutblocks # in the inputs table (BC Data Catalogue record), or a
+                          # project's row giving the whole-province file (url ending in
+                          # .zip, .gdb or .gpkg, or a path): downloaded once to
+                          # paths: input_cache, not checked on the web again (name its
+                          # layer with layer:, e.g. Cut_Block_all_BC)
       year_column: HARVEST_START_YEAR_CALENDAR  # column holding the harvest year
 
   # Land cover: yearly proportion of each class (build: landcover / landcover_cell).

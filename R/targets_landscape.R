@@ -72,7 +72,8 @@ targets_landscape <- function(cfg) {
         need_history = need_history,
         source = cfg$landscape$harvest$source %||% 'canlad',
         unknown_year = cfg$landscape$harvest$canlad_old$unknown_year,
-        year_from = cfg$landscape$harvest$year_from %||% 'previous'
+        year_from = cfg$landscape$harvest$year_from %||% 'previous',
+        bc_from_file = bc_cutblocks_from_file(cfg$landscape$harvest$bc_cutblocks)
       ),
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
@@ -143,6 +144,8 @@ targets_templates <- function(freeze = FALSE) {
 #'   unknown_year` (see [canlad_old_harvest()]).
 #' @param year_from character. `landscape: harvest: year_from` (see
 #'   [build_harvest_layers()]).
+#' @param bc_from_file logical. BC cutblocks from a file, not a catalogue
+#'   record (see `bc_cutblocks_from_file()`).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
@@ -152,7 +155,8 @@ targets_harvest <- function(
   need_history = FALSE,
   source = 'canlad',
   unknown_year = NULL,
-  year_from = 'previous'
+  year_from = 'previous',
+  bc_from_file = FALSE
 ) {
   harv <- built[startsWith(build, 'harvest_')]
   if (nrow(harv) == 0 && !need_history) {
@@ -162,7 +166,7 @@ targets_harvest <- function(
   out <- if (source == 'canlad') {
     targets_harvest_canlad(web_cue, unknown_year)
   } else {
-    targets_harvest_bc(web_cue)
+    targets_harvest_bc(web_cue, bc_from_file)
   }
   # rows with a window (class) of their own get their own targets and file names
   harv[, key := fifelse(is.na(class) | build == 'harvest_year', build, paste0(build, '_w', class))]
@@ -304,41 +308,69 @@ targets_harvest_canlad <- function(web_cue = tar_cue(), unknown_year = NULL) {
   )
 }
 #' @title Targets: harvest history from BC cutblocks
-#' @description The record's last-modified date (checked on every run unless
-#'   `run: check_web_files` is false), the cutblocks read once over the template
-#'   with a margin, one target per harvest year putting them on the grid, and
-#'   `harvest_history` from those, in the same form as from CanLaD.
+#' @description From a catalogue record: the record's last-modified date
+#'   (checked on every run unless `run: check_web_files` is false) and the
+#'   cutblocks read once over the template with a margin (see
+#'   [download_bc_cutblocks()]). From a file (`from_file`): the cutblocks read
+#'   from the file kept in `paths: input_cache` (see
+#'   [read_bc_cutblocks_file()]), not checked on the web again. Then one target
+#'   per harvest year putting them on the grid, and `harvest_history` from
+#'   those, in the same form as from CanLaD.
 #' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @param from_file logical. Read the cutblocks from a file (see
+#'   `bc_cutblocks_from_file()`).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_harvest_bc <- function(web_cue = tar_cue()) {
-  list(
-    tar_target(
-      harvest_bc_modified,
-      bc_record_modified(cfg_harvest_bc$url),
-      cue = tar_cue(mode = if (isTRUE(web_cue$file)) 'always' else 'thorough')
-    ),
-    tar_target(
+targets_harvest_bc <- function(web_cue = tar_cue(), from_file = FALSE) {
+  blocks <- if (from_file) {
+    list(tar_target(
       harvest_bc_blocks,
-      download_bc_cutblocks(
-        cfg_harvest_bc$url,
+      read_bc_cutblocks_file(
+        cfg_harvest_bc$path %||% cfg_harvest_bc$url,
         template_margin,
         cfg_project$crs,
         file.path(landscape_dir, 'harvest', 'cutblocks.gpkg'),
         cfg_harvest_bc$year_column %||% 'HARVEST_START_YEAR_CALENDAR',
-        modified = harvest_bc_modified
+        target_file = cfg_harvest_bc$target_file,
+        layer = cfg_harvest_bc$layer,
+        cache = cfg_access$cache
       ),
       format = 'file'
-    ),
-    tar_target(harvest_bc_years, cutblock_years(harvest_bc_blocks)),
-    tar_target(
-      harvest_bc_parts,
-      cutblock_cells(harvest_bc_blocks, harvest_bc_years, template_margin),
-      pattern = map(harvest_bc_years),
-      iteration = 'list'
-    ),
-    tar_target(harvest_history, unique(data.table::rbindlist(harvest_bc_parts)))
+    ))
+  } else {
+    list(
+      tar_target(
+        harvest_bc_modified,
+        bc_record_modified(cfg_harvest_bc$url),
+        cue = tar_cue(mode = if (isTRUE(web_cue$file)) 'always' else 'thorough')
+      ),
+      tar_target(
+        harvest_bc_blocks,
+        download_bc_cutblocks(
+          cfg_harvest_bc$url,
+          template_margin,
+          cfg_project$crs,
+          file.path(landscape_dir, 'harvest', 'cutblocks.gpkg'),
+          cfg_harvest_bc$year_column %||% 'HARVEST_START_YEAR_CALENDAR',
+          modified = harvest_bc_modified
+        ),
+        format = 'file'
+      )
+    )
+  }
+  c(
+    blocks,
+    list(
+      tar_target(harvest_bc_years, cutblock_years(harvest_bc_blocks)),
+      tar_target(
+        harvest_bc_parts,
+        cutblock_cells(harvest_bc_blocks, harvest_bc_years, template_margin),
+        pattern = map(harvest_bc_years),
+        iteration = 'list'
+      ),
+      tar_target(harvest_history, unique(data.table::rbindlist(harvest_bc_parts)))
+    )
   )
 }
 #' @title Targets: VRI releases on the grid
