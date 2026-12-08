@@ -348,3 +348,41 @@ test_that('year means from the finest resolution need only multiples of it', {
   expect_equal(out[['1350']]$v, 2003.5)
   expect_equal(out[['4950']]$v, 2003.5)
 })
+
+test_that('check_config: forest age from VRI needs releases and a fallback with a url', {
+  cfg <- test_config()
+  res <- cfg$landscape$template$base_res * unlist(cfg$landscape$template$factors)[1]
+  age <- data.table::data.table(name = 'age', resolution = res, build = 'forest_age')
+  cfg$layers <- data.table::rbindlist(list(cfg$layers, age), fill = TRUE)
+  cfg$landscape$forest_age$source <- 'vri'
+  cfg$landscape$forest_age$vri <- list(fallback = 'scanfi')
+  cfg$landscape$species$vri$releases <- list()
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'source: vri needs landscape: species: vri: releases')
+  expect_no_match(err, 'vri needs a url and years')
+  cfg$landscape$species$vri$releases <- list(list(year = 2016, url = 'x'))
+  cfg$landscape$forest_age$scanfi$url <- ''
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'forest_age: scanfi needs a url and years')
+})
+
+test_that('check_config: events: stand_replacing needs its records', {
+  cfg <- test_config()
+  cfg$landscape$events$stand_replacing <- list(no_outline = TRUE)
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'precanlad is needed')
+  expect_match(err, 'needs canlad, ntems or both')
+  expect_match(err, 'no_outline: true needs landscape: fire: no_outline')
+  cfg$landscape$events$stand_replacing <- list(
+    precanlad = list(type_url = 'a', year_url = 'b'),
+    ntems = list(url = 'c', first_year = 1985, last_year = 2022)
+  )
+  err <- tryCatch(
+    {
+      check_config(cfg)
+      ''
+    },
+    error = conditionMessage
+  )
+  expect_no_match(err, 'stand_replacing')
+})

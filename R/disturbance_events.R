@@ -51,6 +51,88 @@ disturbance_events <- function(harvest, fire, salvage_years = NULL) {
   ev[]
 }
 
+#' @title Fires that replaced the stand, confirmed by satellite records
+#' @description Keeps the fire outline cells (NBAC, NFDB) that a satellite record also
+#'   sees as fire, for the event table of the tree species and forest age layers
+#'   (`landscape: events: stand_replacing:`). A fire that no record sees left the stand
+#'   standing, so the stand keeps its age and species from before it. By the outline's
+#'   year:
+#'   * before `check_from`: every outline cell (no record to check it);
+#'   * `check_from` to `landsat_from - 1`: where Pre-CanLaD records fire within
+#'     `precanlad_within` years of the outline's; with `precanlad_alone`, Pre-CanLaD fire
+#'     with no outline within `precanlad_within` years also counts, dated by Pre-CanLaD;
+#'   * from `landsat_from`: where CanLaD records wildfire in the outline's year or up to
+#'     `canlad_after` years later (a late fire shows in the next summer's image), or NTEMS
+#'     records fire within `ntems_within` years. Outlines after both records end are
+#'     left out.
+#'
+#'   `no_outline` fires (see [no_outline_fire_cells()]) are added as they are.
+#' @param outline data.table. `cell`, `year`: every outline cell of every fire year from
+#'   `check_from` (see [fire_cells()], one year at a time); before it, each cell's last
+#'   outline fire is enough.
+#' @param canlad,ntems,precanlad data.table or NULL. `cell`, `year` of CanLaD wildfire
+#'   (see [canlad_annual_harvest()] with the wildfire code), NTEMS fire (see
+#'   [ntems_fire_cells()]) and Pre-CanLaD fire (see [canlad_old_harvest()] with the fire
+#'   type), on the same grid as `outline`.
+#' @param no_outline data.table or NULL. `cell`, `year` of fires with no outline.
+#' @param check_from,landsat_from integer. First outline year checked, and first year
+#'   checked by CanLaD and NTEMS instead of Pre-CanLaD.
+#' @param canlad_after,ntems_within,precanlad_within integer. Years apart the outline and
+#'   the record may be (see above).
+#' @param precanlad_alone logical. Count Pre-CanLaD fire with no outline.
+#' @return data.table with columns `cell` and `year`, keyed by both.
+#' @author Julie W. Turner
+#' @export
+stand_replacing_fires <- function(
+  outline,
+  canlad = NULL,
+  ntems = NULL,
+  precanlad = NULL,
+  no_outline = NULL,
+  check_from = 1950L,
+  landsat_from = 1985L,
+  canlad_after = 1L,
+  ntems_within = 1L,
+  precanlad_within = 1L,
+  precanlad_alone = TRUE
+) {
+  cy <- function(x) {
+    if (is.null(x) || !nrow(x)) {
+      return(data.table::data.table(cell = numeric(), year = integer()))
+    }
+    data.table::data.table(cell = as.numeric(x$cell), year = as.integer(x$year))
+  }
+  ol <- unique(cy(outline))
+  # rows of x with a record in y on the same cell, from lo to hi years after x's year
+  near <- function(x, y, lo, hi) {
+    if (!nrow(x) || !nrow(y)) {
+      return(logical(nrow(x)))
+    }
+    q <- data.table::data.table(cell = x$cell, lo = x$year + lo, hi = x$year + hi)
+    q[, i := .I]
+    m <- y[q, on = .(cell, year >= lo, year <= hi), nomatch = NULL, mult = 'first']
+    seq_len(nrow(x)) %in% m$i
+  }
+  canlad <- cy(canlad)
+  ntems <- cy(ntems)
+  precanlad <- cy(precanlad)
+  old <- ol[year < check_from]
+  pre <- ol[year >= check_from & year < landsat_from]
+  pre <- pre[near(pre, precanlad, -precanlad_within, precanlad_within)]
+  post <- ol[year >= landsat_from]
+  post <- post[
+    near(post, canlad, 0L, canlad_after) | near(post, ntems, -ntems_within, ntems_within)
+  ]
+  alone <- NULL
+  if (isTRUE(precanlad_alone)) {
+    alone <- precanlad[year >= check_from & year < landsat_from]
+    alone <- alone[!near(alone, ol, -precanlad_within, precanlad_within)]
+  }
+  out <- unique(data.table::rbindlist(list(old, pre, post, alone, cy(no_outline))))
+  data.table::setkey(out, cell, year)
+  out[]
+}
+
 #' @title Each cell's last disturbance up to a year
 #' @description The latest event in or before `year` for each cell with one.
 #'   A harvest marked as salvage is not an event of its own: the fire before

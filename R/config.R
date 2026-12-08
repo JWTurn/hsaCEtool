@@ -522,14 +522,54 @@ check_config <- function(cfg) {
     ar <- built[build == 'forest_age']
     if (nrow(ar)) {
       ac <- cfg$landscape$forest_age
-      src <- ac[[ac$source %||% '']]
-      if (is.null(src)) {
-        add('landscape: forest_age: source "', ac$source, '" has no settings (scanfi or ntems)')
-      } else if (length(src$years) == 0 || !nzchar(src$url %||% '')) {
-        add('landscape: forest_age: ', ac$source, ' needs a url and years')
+      # source: vri reads the species VRI releases, with an optional map source as fallback
+      vri <- identical(ac$source, 'vri')
+      if (vri && !length(cfg$landscape$species$vri$releases)) {
+        add('landscape: forest_age: source: vri needs landscape: species: vri: releases')
+      }
+      maps <- if (vri) ac$vri$fallback else ac$source %||% ''
+      for (m in maps) {
+        src <- ac[[m]]
+        if (is.null(src)) {
+          add('landscape: forest_age: "', m, '" has no settings (scanfi or ntems)')
+        } else if (length(src$years) == 0 || !nzchar(src$url %||% '')) {
+          add('landscape: forest_age: ', m, ' needs a url and years')
+        }
       }
       if (isTRUE(ac$reset_by_disturbance) && !nzchar(cfg$landscape$fire$nbac$url %||% '')) {
         add('landscape: forest_age: reset_by_disturbance needs landscape: fire: nbac')
+      }
+    }
+    sr <- cfg$landscape$events$stand_replacing
+    if (!is.null(sr)) {
+      p <- 'landscape: events: stand_replacing: '
+      cf <- sr$check_from %||% 1950L
+      lf <- sr$landsat_from %||% 1985L
+      if (!is.numeric(cf) || !is.numeric(lf) || cf > lf) {
+        add(p, 'check_from and landsat_from must be years, check_from not after landsat_from')
+      } else if (cf < lf && is.null(sr$precanlad)) {
+        add(p, 'precanlad is needed to check fires from check_from to landsat_from')
+      }
+      if (is.null(sr$canlad) && is.null(sr$ntems)) {
+        add(p, 'needs canlad, ntems or both (to check fires from landsat_from)')
+      }
+      if (
+        !is.null(sr$precanlad) &&
+          !all(nzchar(c(sr$precanlad$type_url %||% '', sr$precanlad$year_url %||% '')))
+      ) {
+        add(p, 'precanlad needs type_input and year_input (or type_url and year_url)')
+      }
+      for (k in c('canlad', 'ntems')) {
+        s <- sr[[k]]
+        if (
+          !is.null(s) &&
+            (!nzchar(s$url %||% '') || !is.numeric(s$first_year) || !is.numeric(s$last_year))
+        ) {
+          add(p, k, ' needs an input (or url), first_year and last_year')
+        }
+      }
+      if (isTRUE(sr$no_outline) && is.null(cfg$landscape$fire$no_outline)) {
+        add(p, 'no_outline: true needs landscape: fire: no_outline')
       }
     }
     spr <- built[startsWith(build, 'species_')]
