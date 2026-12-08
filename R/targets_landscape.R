@@ -87,7 +87,8 @@ targets_landscape <- function(cfg) {
         cfg$landscape$fire,
         need_history = need_history,
         age_first = age_first,
-        severity_first = cfg$landscape$fire_severity$first_year %||% 1985L
+        severity_first = cfg$landscape$fire_severity$first_year %||% 1985L,
+        web_cue = web_cue
       ),
       targets_forest_age(
         built,
@@ -1039,7 +1040,12 @@ targets_terrain <- function(built, tcfg, web_cue = tar_cue()) {
 #'   (forest age uses it).
 #' @param age_first integer or NULL. With forest age reset by disturbance: the
 #'   forest age rows' first years (NA = the layer year range's first).
-#' @return list of targets.
+#' @param severity_first integer. First fire year CanLaBS covers (for `unburned_dnbr`).
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`), for the
+#'   CanLaD maps of `no_outline`.
+#' @return list of targets. With `unburned_dnbr`, unburned cells are left out of the
+#'   history (see [fire_cells()]); with `no_outline`, fires CanLaD and NTEMS agree on with no
+#'   outline are added (see [targets_fire_no_outline()]).
 #' @keywords internal
 #' @noRd
 targets_fire <- function(
@@ -1047,7 +1053,8 @@ targets_fire <- function(
   fcfg,
   need_history = FALSE,
   age_first = NULL,
-  severity_first = 1985L
+  severity_first = 1985L,
+  web_cue = tar_cue()
 ) {
   rows <- built[startsWith(build, 'fire_')]
   if (nrow(rows) == 0 && !need_history) {
@@ -1137,8 +1144,13 @@ targets_fire <- function(
         iteration = 'list'
       )
     },
-    tar_target(fire_history, unique(data.table::rbindlist(fire_history_parts)))
+    if (is.null(fcfg$no_outline)) {
+      tar_target(fire_history, unique(data.table::rbindlist(fire_history_parts)))
+    }
   )
+  if (!is.null(fcfg$no_outline)) {
+    out <- c(out, targets_fire_no_outline(web_cue))
+  }
   out <- Filter(Negate(is.null), out)
   if (nrow(rows) == 0) {
     return(out)
@@ -1427,6 +1439,70 @@ targets_fire_severity_maps <- function(needed, scfg, web_cue = tar_cue()) {
         )
       ),
       format = 'file'
+    )
+  )
+}
+#' @title Targets: fires with no outline that CanLaD and NTEMS agree on
+#' @description With `landscape: fire: no_outline:`: CanLaD's annual maps for its years
+#'   (`canlad: first_year`, `last_year`; each tracked by its web address), their cells of
+#'   `canlad: code` (wildfire), NTEMS's fire cells, the cells both record within
+#'   `within_years` with no outline of those years (see [no_outline_fire_cells()]), and
+#'   `fire_history` with them added.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_fire_no_outline <- function(web_cue = tar_cue()) {
+  list(
+    tar_target(
+      fire_canlad_years,
+      seq(cfg_fire$no_outline$canlad$first_year, cfg_fire$no_outline$canlad$last_year)
+    ),
+    tar_target(
+      fire_canlad_file,
+      fill_year(cfg_fire$no_outline$canlad$url, fire_canlad_years),
+      pattern = map(fire_canlad_years),
+      format = 'url',
+      cue = web_cue
+    ),
+    tar_target(
+      fire_canlad_parts,
+      canlad_annual_harvest(
+        fire_canlad_file,
+        fire_canlad_years,
+        template_margin,
+        cfg_fire$no_outline$canlad$code %||% 1L,
+        cfg_access$access,
+        cfg_access$cache
+      ),
+      pattern = map(fire_canlad_file, fire_canlad_years),
+      iteration = 'list'
+    ),
+    tar_target(
+      fire_ntems,
+      ntems_fire_cells(
+        cfg_fire$no_outline$ntems$url,
+        template_margin,
+        cfg_fire$no_outline$ntems$target_file,
+        cfg_fire$no_outline$ntems$first_year %||% 1985L,
+        cfg_fire$no_outline$ntems$last_year %||% 2022L,
+        cfg_access$access,
+        cfg_access$cache
+      )
+    ),
+    tar_target(
+      fire_no_outline,
+      no_outline_fire_cells(
+        fire_ntems,
+        data.table::rbindlist(fire_canlad_parts),
+        fire_polygons,
+        template_margin,
+        cfg_fire$no_outline$within_years %||% 1L
+      )
+    ),
+    tar_target(
+      fire_history,
+      unique(data.table::rbindlist(c(fire_history_parts, list(fire_no_outline))))
     )
   )
 }

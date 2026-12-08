@@ -7,6 +7,10 @@
   and cells whose CanLaBS fire is a later one are kept. Unset: the fire history is unchanged.
   The CanLaBS maps are now made for this or for severity layers
   (`targets_fire_severity_maps()`), with their commands unchanged.
+- Fires with no outline: `landscape: fire: no_outline:` adds cells where CanLaD wildfire
+  (code 1) and NTEMS fire are within `within_years` (1) of each other and no NBAC/NFDB
+  outline of those years covers the cell, dated by NTEMS's year
+  (`ntems_fire_cells()`, `no_outline_fire_cells()`). Unset: unchanged.
 
 - Forest age from VRI: `landscape: forest_age: source: vri` builds stand age each year
   from the VRI releases of `landscape: species: vri:` and each cell's last harvest or fire,

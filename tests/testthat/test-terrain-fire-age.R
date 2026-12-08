@@ -485,3 +485,91 @@ test_that('targets_fire: with unburned_dnbr, one group per year from CanLaBS and
   expect_match(cmd(masked, 'fire_groups'), '1985')
   expect_match(cmd(masked, 'fire_history_parts'), 'fire_severity_maps', fixed = TRUE)
 })
+
+test_that('no-outline fires: NTEMS and CanLaD wildfire within a year, no outline of those years', {
+  dir <- withr::local_tempdir()
+  tf <- small_templates(dir)
+  sq <- function(x0, y0, d) {
+    sf::st_polygon(list(rbind(
+      c(x0, y0),
+      c(x0 + d, y0),
+      c(x0 + d, y0 + d),
+      c(x0, y0 + d),
+      c(x0, y0)
+    )))
+  }
+  # outlines: 2010 over area A, 1990 over area B
+  fires <- sf::st_sf(
+    year = c(2010L, 1990L),
+    geometry = sf::st_sfc(
+      sq(500220, 6700220, 120),
+      sq(501220, 6700220, 120),
+      crs = 'EPSG:3154'
+    )
+  )
+  f <- file.path(dir, 'fires.gpkg')
+  sf::st_write(fires, f, layer = 'fire', quiet = TRUE)
+  cA <- fire_cells(f, 2010L, tf[1])$cell # 16 cells
+  cB <- fire_cells(f, 1990L, tf[1])$cell # 16 cells
+  # a third area with no outline: the cells 1 km east of area B
+  tr <- terra::rast(tf[1])
+  xy <- terra::xyFromCell(tr, cB)
+  xy[, 1] <- xy[, 1] + 600
+  cC <- terra::cellFromXY(tr, xy)
+  ntems <- data.table::data.table(
+    cell = c(cA, cB, cC[1:8], cC[9:16]),
+    year = c(rep(2011L, 16), rep(2015L, 16), rep(2005L, 8), rep(2005L, 8))
+  )
+  canlad <- data.table::data.table(
+    cell = c(cA, cB, cC[1:8], cC[9:16]),
+    year = c(rep(2011L, 16), rep(2016L, 16), rep(2006L, 8), rep(2008L, 8))
+  )
+  out <- no_outline_fire_cells(ntems, canlad, f, tf[1], within_years = 1)
+  # A: an outline of 2010, within a year of 2011 -> not added; B: 1990 outline is too old ->
+  # added (2015); C: no outline, CanLaD within a year for 8 cells, 3 years off for the others
+  expect_setequal(out$cell, c(cB, cC[1:8]))
+  expect_equal(sort(unique(out$year)), c(2005L, 2015L))
+  expect_equal(nrow(no_outline_fire_cells(ntems[0], canlad, f, tf[1])), 0)
+})
+
+test_that('ntems_fire_cells reads fire years from a zipped raster in another projection', {
+  dir <- withr::local_tempdir()
+  tf <- small_templates(dir)
+  tr <- terra::rast(tf[1])
+  src <- terra::project(tr, 'EPSG:3005', res = 30)
+  v <- rep(NA_real_, terra::ncell(src))
+  v[seq(1, terra::ncell(src), by = 7)] <- 2001
+  v[seq(3, terra::ncell(src), by = 11)] <- 1980 # before first_year: left out
+  terra::values(src) <- v
+  sdir <- file.path(dir, 'src')
+  dir.create(sdir)
+  terra::writeRaster(src, file.path(sdir, 'fire.tif'))
+  zip <- file.path(dir, 'fire.zip')
+  withr::with_dir(sdir, utils::zip(zip, 'fire.tif', flags = '-q'))
+  x <- ntems_fire_cells(zip, tf[1], 'fire.tif', 1985L, 2022L, 'download', dir)
+  expect_gt(nrow(x), 0)
+  expect_equal(unique(x$year), 2001L)
+  expect_true(all(!is.na(terra::extract(tr, x$cell)[[1]])))
+})
+
+test_that('targets_fire: no_outline adds the CanLaD, NTEMS and matching targets', {
+  rows <- data.table::data.table(
+    name = 'fire_90',
+    build = 'fire_year',
+    class = NA_character_,
+    resolution = 90,
+    first_year = 2017L,
+    last_year = 2022L,
+    yearly = TRUE
+  )
+  nm <- function(t) purrr::map_chr(Filter(Negate(is.null), t), function(x) x$settings$name)
+  fcfg <- list(nbac = list(url = 'a'), nfdb = list(url = 'b'), recent_years = 2)
+  plain <- nm(targets_fire(rows, fcfg))
+  expect_false('fire_no_outline' %in% plain)
+  expect_equal(sum(plain == 'fire_history'), 1)
+  t <- nm(targets_fire(rows, c(fcfg, list(no_outline = list(canlad = list(), ntems = list())))))
+  expect_true(all(
+    c('fire_canlad_parts', 'fire_ntems', 'fire_no_outline', 'fire_history') %in% t
+  ))
+  expect_equal(sum(t == 'fire_history'), 1)
+})

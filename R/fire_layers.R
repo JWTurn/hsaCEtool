@@ -220,3 +220,106 @@ drop_unburned <- function(x, unburned, template) {
   drop <- check[!is.na(d) & !is.na(y) & y == x$year[check] & d < as.numeric(thr)]
   if (length(drop)) x[-drop] else x
 }
+
+#' @title NTEMS fire years on the grid
+#' @description Puts the NTEMS forest fire year raster (one year of change per 30 m cell)
+#'   onto the template grid and returns its fire cells.
+#' @param sourceFile character. Raster file, zip or web address.
+#' @param template character. Template raster file (the one with a margin).
+#' @param archiveFile character or NULL. File inside the zip.
+#' @param first_year,last_year integer. Years kept.
+#' @param access character. "stream" or "download" (see [raster_source()]).
+#' @param cache character. Folder for downloads.
+#' @return data.table with columns `cell` (in `template`) and `year`.
+#' @author Julie W. Turner
+#' @export
+ntems_fire_cells <- function(
+  sourceFile,
+  template,
+  archiveFile = NULL,
+  first_year = 1985L,
+  last_year = 2022L,
+  access = 'download',
+  cache = 'inputs'
+) {
+  warped <- warp_to_template(
+    in_archive(raster_source(sourceFile, access, cache), archiveFile),
+    template
+  )
+  on.exit(unlink(warped), add = TRUE)
+  r <- terra::rast(warped)
+  cells <- terra::cells(r)
+  empty <- data.table::data.table(cell = numeric(), year = integer())
+  if (!length(cells)) {
+    return(empty)
+  }
+  yr <- as.integer(terra::extract(r, cells)[[1]])
+  inside <- !is.na(terra::extract(terra::rast(template), cells)[[1]])
+  keep <- inside & !is.na(yr) & yr >= first_year & yr <= last_year
+  data.table::data.table(cell = as.numeric(cells[keep]), year = yr[keep])
+}
+
+#' @title Fires with no outline that two satellite records agree on
+#' @description Cells where NTEMS records fire and CanLaD records wildfire within
+#'   `within_years` of each other, and no fire outline (NBAC or NFDB, any of the fires in
+#'   `fires`) of a year within `within_years` of NTEMS's covers the cell. Dated by NTEMS's
+#'   year.
+#' @param ntems data.table. `cell`, `year` from [ntems_fire_cells()].
+#' @param canlad data.table. `cell`, `year` of CanLaD wildfire cells (e.g. code 1, from
+#'   [canlad_annual_harvest()] with that code).
+#' @param fires character. GeoPackage from [prep_fire_polygons()].
+#' @param template character. Template raster file the cells refer to.
+#' @param within_years integer. Years apart the records may be.
+#' @return data.table with columns `cell` and `year`.
+#' @author Julie W. Turner
+#' @export
+no_outline_fire_cells <- function(ntems, canlad, fires, template, within_years = 1L) {
+  empty <- data.table::data.table(cell = numeric(), year = integer())
+  if (!nrow(ntems) || !nrow(canlad)) {
+    return(empty)
+  }
+  w <- as.integer(within_years)
+  nt <- data.table::data.table(cell = ntems$cell, nyear = ntems$year)
+  cl <- data.table::data.table(cell = canlad$cell, cyear = canlad$year)
+  m <- cl[nt, on = 'cell', nomatch = NULL, allow.cartesian = TRUE][abs(cyear - nyear) <= w]
+  cand <- unique(m[, .(cell, year = nyear)])
+  if (!nrow(cand)) {
+    return(empty)
+  }
+  tr <- terra::rast(template)
+  e <- as.vector(terra::ext(tr))
+  covered <- logical(nrow(cand))
+  for (y in sort(unique(cand$year))) {
+    i <- which(cand$year == y)
+    ras <- tempfile(fileext = '.tif')
+    sf::gdal_utils(
+      'rasterize',
+      fires,
+      ras,
+      options = c(
+        '-sql',
+        sprintf('SELECT * FROM fire WHERE year BETWEEN %d AND %d', y - w, y + w),
+        '-burn',
+        '1',
+        '-te',
+        e[1],
+        e[3],
+        e[2],
+        e[4],
+        '-tr',
+        terra::res(tr),
+        '-ot',
+        'Byte',
+        '-init',
+        '0',
+        '-co',
+        'COMPRESS=DEFLATE',
+        '-co',
+        'TILED=YES'
+      )
+    )
+    covered[i] <- terra::extract(terra::rast(ras), cand$cell[i])[[1]] %in% 1
+    unlink(ras)
+  }
+  cand[!covered]
+}
