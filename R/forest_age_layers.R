@@ -217,7 +217,7 @@ vri_polygon_ages <- function(tab) {
 #'       latest map at or before `year`, else the first; map year minus its age), if not
 #'       after `year`; else missing.
 #'   }
-#'   The rules are applied by [forestInputs::standAgeFromEvents()]. Each coarser cell gets
+#'   The rules are applied by `forestInputs::standAgeFromEvents()`. Each coarser cell gets
 #'   the mean age of its 30 m cells with an age, counted at the finest resolution asked for,
 #'   one band of rows at a time (coarser ones from those sums, so exact). Also writes
 #'   `forest_age_summary_<year>.csv`: how many 30 m cells took their age from each source.
@@ -247,12 +247,18 @@ build_forest_age_vri_year <- function(
   if (is.unsorted(asof, strictly = TRUE)) {
     stop('build_forest_age_vri_year(): releases must be in increasing order of asof', call. = FALSE)
   }
-  if (!requireNamespace('forestInputs', quietly = TRUE)) {
+  # looked up here, so the package checks without a forestInputs that has it (Suggests)
+  if (
+    !requireNamespace('forestInputs', quietly = TRUE) ||
+      !exists('standAgeFromEvents', asNamespace('forestInputs'), inherits = FALSE)
+  ) {
     stop(
-      'Stand age from VRI needs the forestInputs package (landscape: forest_age: source: vri).',
+      'Stand age from VRI needs the forestInputs package with standAgeFromEvents() ',
+      '(landscape: forest_age: source: vri).',
       call. = FALSE
     )
   }
+  stand_age <- getExportedValue('forestInputs', 'standAgeFromEvents')
   reproducible::checkPath(out_dir, create = TRUE)
   yr <- as.integer(year)
   age_margin <- regrowth$photo_age_margin %||% 5
@@ -354,7 +360,7 @@ build_forest_age_vri_year <- function(
       map_origin(terra::readValues(fb, r0, nr, 1, nc), fb_year)
     }
 
-    a <- forestInputs::standAgeFromEvents(
+    a <- stand_age(
       yr,
       lastYear = last,
       lastType = type,

@@ -64,7 +64,7 @@ by something not recorded), the origin from \code{fallback_maps} (e.g. SCANFI: t
 latest map at or before \code{year}, else the first; map year minus its age), if not
 after \code{year}; else missing.
 }
-The rules are applied by \code{\link[forestInputs:standAgeFromEvents]{forestInputs::standAgeFromEvents()}}. Each coarser cell gets
+The rules are applied by \code{forestInputs::standAgeFromEvents()}. Each coarser cell gets
 the mean age of its 30 m cells with an age, counted at the finest resolution asked for,
 one band of rows at a time (coarser ones from those sums, so exact). Also writes
 \verb{forest_age_summary_<year>.csv}: how many 30 m cells took their age from each source.
