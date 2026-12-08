@@ -35,7 +35,9 @@ polygon table), in the order of \code{asof}.}
 
 \item{regrowth}{named list. \verb{landscape: regrowth:} (see \code{\link[=regrowth_years]{regrowth_years()}}), with
 \code{photo_age_margin}: years by which a stand photographed after its last event must be
-older than the event to count as standing forest (default 5).}
+older than the event to count as standing forest (default 5), and
+\code{photo_keep_types}: the event types after which that applies (default both "fire" and
+"harvest"; e.g. "harvest" only, where re-photographed burns are not to be trusted).}
 
 \item{resolutions}{numeric. Cell sizes (m) to build; each needs a template.}
 

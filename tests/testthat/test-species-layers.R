@@ -187,6 +187,40 @@ test_that('species share and crown follow the release, regrowth and edge rules',
   expect_equal(share, c(0.6, 0, 0, 0.6, 0, NA, 0.7, 0.6), tolerance = 1e-6)
 })
 
+test_that('photo_keep_types limits the standing-forest rule to some event types', {
+  dir <- withr::local_tempdir()
+  k <- species_case(dir)
+  out <- file.path(dir, 'out')
+  build_species_year(
+    k$grids,
+    c(2015L, 2024L),
+    2018L,
+    k$events,
+    k$crosswalk,
+    c('Pice_spp', 'Abie_las'),
+    c(regrowth_test, list(photo_keep_types = 'harvest')),
+    30,
+    list(),
+    k$tf$templates,
+    out,
+    margin = k$tf$margin
+  )
+  v <- terra::values(terra::rast(file.path(out, 'species_share_cell_Abie_las_30m_2018.tif')))[
+    1:8,
+    1
+  ]
+  v[is.nan(v)] <- NA
+  # column 4 (burned 2005, photographed 2019, stand from 1950) is now regenerating
+  expect_equal(v, c(0.6, 0.7, 0, 0, 0, NA, 0.7, 0), tolerance = 1e-6)
+  s <- data.table::fread(file.path(out, 'species_summary_2018.csv'))
+  expect_equal(s$standing_after_event, 0)
+  expect_equal(s$regen_fire, 2)
+
+  expect_equal(photo_keep_types(list()), c('fire', 'harvest'))
+  expect_equal(photo_keep_types(list(photo_keep_types = list())), character(0))
+  expect_error(photo_keep_types(list(photo_keep_types = 'insect')), 'insect')
+})
+
 test_that('a stand photographed after a fire but not older than it is regenerating', {
   dir <- withr::local_tempdir()
   k <- species_case(dir)
@@ -284,9 +318,10 @@ test_that('targets_species: none without species rows; settings, events and laye
   )
   expect_equal(targets_species(built[0], cfg), list())
   t <- targets_species(built, cfg)
-  expect_true(all(
-    c('disturb_events', 'species_files', 'layer_files_fir', 'layer_files_fir_cell') %in% nm(t)
-  ))
+  expect_true(all(c('species_files', 'layer_files_fir', 'layer_files_fir_cell') %in% nm(t)))
+  # the events and regrowth settings come from targets_events(), shared with forest age
+  expect_equal(targets_events(FALSE), list())
+  expect_equal(nm(targets_events(TRUE)), c('cfg_regrowth', 'cfg_events', 'disturb_events'))
   cmd <- function(name) {
     deparse(
       purrr::keep(unlist(t, recursive = TRUE), function(x) x$settings$name == name)[[
@@ -309,5 +344,109 @@ test_that('targets_species: none without species rows; settings, events and laye
     paste(cmd('layer_files_fir_cell'), collapse = ''),
     '"species_crown_cell_Abie_las"',
     fixed = TRUE
+  )
+})
+
+# Stand age from the same releases and events (see species_case): release 2015 dates every
+# stand to 1916 (photo 2010), release 2024 to 1950 (photos 1999, column 4: 2019)
+test_that('forest age from VRI follows events, releases, kept stands and the fallback', {
+  skip_if_not(
+    requireNamespace('forestInputs', quietly = TRUE) &&
+      exists('standAgeFromEvents', asNamespace('forestInputs')),
+    'forestInputs with standAgeFromEvents() is not installed'
+  )
+  dir <- withr::local_tempdir()
+  k <- species_case(dir)
+  fb <- terra::rast(k$tf$templates[1])
+  terra::values(fb) <- 40L # a fallback map of 2015: every stand from 1975
+  fb_file <- file.path(dir, 'fallback_2015.tif')
+  terra::writeRaster(fb, fb_file)
+  out <- file.path(dir, 'age')
+  build <- function(year, regrowth, fallback = fb_file) {
+    build_forest_age_vri_year(
+      k$grids,
+      c(2015L, 2024L),
+      year,
+      k$events,
+      fallback_maps = fallback,
+      fallback_years = if (length(fallback)) 2015L,
+      regrowth = regrowth,
+      resolutions = c(30, 60),
+      templates = k$tf$templates,
+      out_dir = out,
+      margin = k$tf$margin
+    )
+  }
+  row1 <- function(f) terra::values(terra::rast(f))[1:8, 1]
+
+  harvest_only <- c(regrowth_test, list(photo_keep_types = 'harvest'))
+  f <- build(2018L, harvest_only)
+  expect_true(file.path(out, 'forest_age_60m_2018.tif') %in% f)
+  # 1 VRI 2024; 2 VRI 2015 (cut 2020 later); 3 cut 2010; 4 burned 2005 (kept stand not
+  # trusted after fire); 5 non-treed VRI 2024; 6 no VRI -> fallback; 7 VRI 2015; 8 cut 2000
+  expect_equal(row1(file.path(out, 'forest_age_30m_2018.tif')), c(68, 102, 8, 13, 68, 43, 102, 18))
+  expect_equal(
+    terra::values(terra::rast(file.path(out, 'forest_age_60m_2018.tif')))[, 1],
+    c(85, 10.5, 55.5, 60)
+  )
+  s <- data.table::fread(file.path(out, 'forest_age_summary_2018.csv'))
+  expect_equal(s$cells, 16)
+  expect_equal(s$disturbance, 6)
+  expect_equal(s$inventory, 8)
+  expect_equal(s$fallback, 2)
+  expect_equal(s$inventoryAfterDisturbance, 0)
+  expect_equal(s$unknown, 0)
+
+  # both types (package default): the burned column keeps VRI's 1950 stand
+  build(2018L, regrowth_test)
+  expect_equal(row1(file.path(out, 'forest_age_30m_2018.tif'))[4], 68)
+
+  # without a fallback, no VRI -> missing; before VRI's origin -> fallback (1975 also after
+  # 1949 -> missing), but release 2015 (1916) still holds where the next event picks it
+  build(1949L, harvest_only, fallback = NULL)
+  v <- row1(file.path(out, 'forest_age_30m_1949.tif'))
+  expect_equal(v, c(NA, 33, NA, NA, NA, NA, 33, NA))
+  s <- data.table::fread(file.path(out, 'forest_age_summary_1949.csv'))
+  expect_equal(s$unknown, 12)
+})
+
+test_that('targets_forest_age with source vri: fallback maps, yearly files, layer files', {
+  nm <- function(x) purrr::map_chr(unlist(x, recursive = TRUE), function(t) t$settings$name)
+  rows <- data.table::data.table(
+    name = 'age_90',
+    build = 'forest_age',
+    class = NA_character_,
+    resolution = 90,
+    first_year = 2017L,
+    last_year = 2022L,
+    yearly = TRUE
+  )
+  rel <- vri_releases(list(
+    releases = list(list(year = 2016, url = 'a'), list(year = 2025, url = 'b'))
+  ))
+  acfg <- list(source = 'vri', vri = list(fallback = 'scanfi'), scanfi = list(years = 2015))
+  t <- targets_forest_age(rows, acfg, releases = rel)
+  expect_equal(
+    nm(t),
+    c(
+      'forest_age_map_years',
+      'forest_age_map_file',
+      'forest_age_maps',
+      'forest_age_years',
+      'forest_age_files',
+      'layer_files_age_90'
+    )
+  )
+  cmd <- paste(deparse(t[[5]]$command$expr), collapse = '')
+  expect_match(cmd, 'list(vri_grid_2016, vri_grid_2025)', fixed = TRUE)
+  expect_match(cmd, 'fallback_maps = forest_age_maps', fixed = TRUE)
+  expect_match(paste(deparse(t[[3]]$command$expr), collapse = ''), '"scanfi"', fixed = TRUE)
+  # no fallback: no map targets
+  t2 <- targets_forest_age(rows, list(source = 'vri'), releases = rel)
+  expect_equal(nm(t2), c('forest_age_years', 'forest_age_files', 'layer_files_age_90'))
+  expect_error(targets_forest_age(rows, list(source = 'vri'), releases = rel[0]), 'releases')
+  expect_error(
+    targets_forest_age(rows, list(source = 'vri', vri = list(fallback = 'nope')), releases = rel),
+    'no settings'
   )
 })

@@ -6,7 +6,8 @@
 #     (its "as of" year before the event's year), so a later event does not show too early;
 #   - a cell whose last event is more recent than the years its type takes to regrow is
 #     "regenerating" and has no species (0), unless VRI photographed it after the event with an
-#     age older than the event (an unburned or uncut patch), which is standing forest;
+#     age older than the event (an unburned or uncut patch), which is standing forest (only
+#     after the event types in `photo_keep_types`, default both);
 #   - otherwise each model species' share of the stand, from the release's species percents
 #     through the species crosswalk; non-treed polygons are 0 for every species.
 # Cells with no VRI polygon (outside BC, gaps) are missing; SCANFI fills them later.
@@ -52,6 +53,32 @@ regrowth_years <- function(regrowth) {
     )
   }
   stats::setNames(yrs, types)
+}
+
+#' @title Event types after which an older stand photographed later is kept
+#' @description From `landscape: regrowth: photo_keep_types`: after these types of event, a
+#'   stand VRI photographed after the event and dates more than `photo_age_margin` years
+#'   before it is taken to have survived it (standing forest, with VRI's species and age).
+#'   Unset: both "fire" and "harvest".
+#' @param regrowth named list. `landscape: regrowth:`.
+#' @return character. Some of "fire", "harvest" (none: never kept).
+#' @author Julie W. Turner
+#' @export
+photo_keep_types <- function(regrowth) {
+  types <- regrowth$photo_keep_types
+  if (is.null(types)) {
+    return(c('fire', 'harvest'))
+  }
+  types <- as.character(unlist(types))
+  bad <- setdiff(types, c('fire', 'harvest'))
+  if (length(bad)) {
+    stop(
+      'landscape: regrowth: photo_keep_types may only hold fire and harvest; got ',
+      paste(bad, collapse = ', '),
+      call. = FALSE
+    )
+  }
+  types
 }
 
 #' @title Read the species crosswalk for VRI
@@ -204,7 +231,9 @@ vri_polygon_values <- function(tab, crosswalk, species) {
 #' @param species character. Model species to build.
 #' @param regrowth named list. `landscape: regrowth:` (see [regrowth_years()]), with
 #'   `photo_age_margin`: years by which a stand photographed after its last event must be
-#'   older than the event to count as standing forest (default 5).
+#'   older than the event to count as standing forest (default 5), and
+#'   `photo_keep_types`: the event types after which that applies (default both "fire" and
+#'   "harvest"; e.g. "harvest" only, where re-photographed burns are not to be trusted).
 #' @param resolutions numeric. Cell sizes (m) to build; each needs a template.
 #' @param window_m named list. Moving-window radius (m) by resolution.
 #' @param templates character. Template files from [make_templates()], finest first.
@@ -236,6 +265,7 @@ build_species_year <- function(
   yr <- as.integer(year)
   regen <- regrowth_years(regrowth)
   age_margin <- regrowth$photo_age_margin %||% 5
+  keep_types <- photo_keep_types(regrowth)
   species <- sort(unique(species))
   S <- length(species)
   xw <- read_species_crosswalk(crosswalk)
@@ -354,6 +384,7 @@ build_species_year <- function(
     regenerating <- !is.na(last) & (yr - last) < regen[type]
     regenerating[is.na(regenerating)] <- FALSE
     standing <- regenerating &
+      type %in% keep_types &
       !is.na(ref) &
       ref > last &
       !is.na(origin) &

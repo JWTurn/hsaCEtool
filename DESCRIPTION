@@ -41,6 +41,7 @@ Imports:
 Suggests:
     bcdata,
     crew,
+    forestInputs,
     keyring,
     move2,
     readxl,
@@ -49,6 +50,7 @@ Suggests:
     units,
     withr
 Remotes:
+    PredictiveEcology/forestInputs@development,
     PredictiveEcology/reproducible@development
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)

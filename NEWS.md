@@ -1,5 +1,23 @@
 # hsaCEtool 0.0.0.9000
 
+- Forest age from VRI: `landscape: forest_age: source: vri` builds stand age each year
+  from the VRI releases of `landscape: species: vri:` and each cell's last harvest or fire,
+  with the release picked as for species (`build_forest_age_vri_year()`): years since the
+  last event; VRI's age where VRI photographed the stand after the event and dates it more
+  than `photo_age_margin` years before it (after the types in `photo_keep_types`); VRI's
+  origin for undisturbed cells; and `forest_age: vri: fallback:` (e.g. `scanfi`) where VRI
+  has no age or dates the stand after the year. The rules are applied by
+  `forestInputs::standAgeFromEvents()` (forestInputs added to Suggests). Also writes a
+  yearly table of how many cells took their age from each source. SCANFI and NTEMS stay
+  the default, with their targets unchanged.
+- New `landscape: regrowth: photo_keep_types`: the event types after which a stand VRI
+  photographed after the event, and dated more than `photo_age_margin` years before it,
+  counts as standing forest (species) and keeps VRI's age (forest age from VRI). Unset:
+  fire and harvest, as before, so species layers do not change unless it is set.
+- `cfg_regrowth`, `cfg_events` and `disturb_events` are now made whenever species or
+  forest age from VRI need them (`targets_events()`); their commands are unchanged, so
+  they do not rerun.
+
 - BC cutblocks from a file: when `landscape: harvest: bc_cutblocks:` gives a
   `url` ending in .zip, .gdb or .gpkg (e.g. through a project inputs-table row
   for the record's whole-province "Complete Download", `Cut_Block_all_BC.zip`,
