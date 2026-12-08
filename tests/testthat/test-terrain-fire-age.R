@@ -402,3 +402,86 @@ test_that('fire severity: dNBR of each cell\'s last fire, unknown when CanLaBS d
   w2 <- build_fire_severity_year(history, fd, fyr, 'dnbr', 30, 2020L, 2, tf, out, 'w2')
   expect_equal(terra::rast(w2)[cl][[1]], c(NA, NA, 650, NA))
 })
+
+test_that('fire cells leave out cells CanLaBS rates unburned for that fire', {
+  dir <- withr::local_tempdir()
+  tf <- small_templates(dir)
+  sq <- function(x0, y0, d) {
+    sf::st_polygon(list(rbind(
+      c(x0, y0),
+      c(x0 + d, y0),
+      c(x0 + d, y0 + d),
+      c(x0, y0 + d),
+      c(x0, y0)
+    )))
+  }
+  # one area burned in 1960 and again in 2015 (16 cells); another in 2019 (16 cells)
+  fires <- sf::st_sf(
+    year = c(1960L, 2015L, 2019L),
+    geometry = sf::st_sfc(
+      sq(500220, 6700220, 120),
+      sq(500220, 6700220, 120),
+      sq(501220, 6700220, 120),
+      crs = 'EPSG:3154'
+    )
+  )
+  f <- file.path(dir, 'fires.gpkg')
+  sf::st_write(fires, f, layer = 'fire', quiet = TRUE)
+  c15 <- fire_cells(f, 2015L, tf[1])$cell
+  c19 <- fire_cells(f, 2019L, tf[1])$cell
+  # CanLaBS on the same grid: of the 2015 cells, 8 unburned (dNBR 50), 6 burned (300), 1 with
+  # no dNBR, 1 whose CanLaBS fire is a later one (2021, dNBR 10); the 2019 cells unburned (20)
+  dnbr <- terra::rast(tf[1])
+  cyear <- terra::rast(tf[1])
+  dv <- rep(NA_real_, terra::ncell(dnbr))
+  yv <- rep(NA_real_, terra::ncell(dnbr))
+  dv[c15] <- c(rep(50, 8), rep(300, 6), NA, 10)
+  yv[c15] <- c(rep(2015, 15), 2021)
+  dv[c19] <- 20
+  yv[c19] <- 2019
+  terra::values(dnbr) <- dv
+  terra::values(cyear) <- yv
+  maps <- file.path(dir, c('dnbr.tif', 'year.tif'))
+  terra::writeRaster(dnbr, maps[1])
+  terra::writeRaster(cyear, maps[2])
+  unb <- list(maps = maps, dnbr = 105, first_year = 1985L)
+
+  groups <- fire_year_groups(f, 1985L)
+  history <- data.table::rbindlist(purrr::map(groups, function(g) {
+    fire_cells(f, g, tf[1], unburned = unb)
+  }))
+  expect_equal(nrow(history[year == 1960]), 16) # before CanLaBS: kept
+  expect_equal(nrow(history[year == 2015]), 8) # 6 burned, 1 no dNBR, 1 later CanLaBS fire
+  expect_equal(nrow(history[year == 2019]), 0)
+  # time since fire in 2016: the unburned 2015 cells show the 1960 fire
+  out <- file.path(dir, 'out')
+  yr <- terra::rast(build_harvest_layers(history, 'year', 30, 2016, Inf, tf, out, 'fire'))
+  expect_equal(sort(unique(terra::values(yr)[c15])), c(1960, 2015))
+  # no mask: everything inside the outlines
+  all <- fire_cells(f, 2015L, tf[1])
+  expect_equal(nrow(all), 16)
+  expect_error(fire_cells(f, 2015L, tf[1], unburned = list(maps = maps)), 'unburned_dnbr')
+})
+
+test_that('targets_fire: with unburned_dnbr, one group per year from CanLaBS and the mask', {
+  rows <- data.table::data.table(
+    name = 'fire_90',
+    build = 'fire_year',
+    class = NA_character_,
+    resolution = 90,
+    first_year = 2017L,
+    last_year = 2022L,
+    yearly = TRUE
+  )
+  fcfg <- list(nbac = list(url = 'a'), nfdb = list(url = 'b'), recent_years = 2)
+  cmd <- function(t, name) {
+    t <- purrr::keep(t, function(x) !is.null(x) && x$settings$name == name)[[1]]
+    paste(deparse(t$command$expr), collapse = '')
+  }
+  plain <- targets_fire(rows, fcfg)
+  expect_match(cmd(plain, 'fire_groups'), 'FIRST|2017L \\+ 1L|2018')
+  expect_false(grepl('unburned', cmd(plain, 'fire_history_parts')))
+  masked <- targets_fire(rows, c(fcfg, list(unburned_dnbr = 105)), severity_first = 1985L)
+  expect_match(cmd(masked, 'fire_groups'), '1985')
+  expect_match(cmd(masked, 'fire_history_parts'), 'fire_severity_maps', fixed = TRUE)
+})

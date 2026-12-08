@@ -116,14 +116,24 @@ fire_year_groups <- function(fires, cutoff) {
 #' @title Burned 30 m cells for a group of fire years
 #' @description Puts the fires of `years` onto the template grid (a cell burns
 #'   when its centre is inside a fire). For several years, each cell keeps its
-#'   most recent one.
+#'   most recent one. With `unburned`, cells inside an outline that CanLaBS
+#'   rates unburned for that very fire are left out (see below).
 #' @param fires character. GeoPackage from [prep_fire_polygons()].
 #' @param years integer. Fire years.
 #' @param template character. Template raster file (the one with a margin).
+#' @param unburned list or NULL. Leave out unburned cells inside outlines:
+#'   `maps` (the CanLaBS dNBR and fire-year rasters on the finest template, from
+#'   [prep_fire_severity_map()]), `dnbr` (a cell whose dNBR is below this, for
+#'   the fire CanLaBS records in that year, did not burn) and `first_year`
+#'   (first fire year CanLaBS covers; earlier fires are kept as they are). A
+#'   cell with no dNBR, or whose CanLaBS fire is of another year (it burned
+#'   again later), is kept. Use groups with one year each from `first_year`
+#'   (see [fire_year_groups()]), so an older fire shows where a later one is
+#'   left out.
 #' @return data.table with columns `cell` (cell number in `template`) and `year`.
 #' @author Julie W. Turner
 #' @export
-fire_cells <- function(fires, years, template) {
+fire_cells <- function(fires, years, template, unburned = NULL) {
   empty <- data.table::data.table(cell = numeric(), year = integer())
   q <- sprintf('SELECT * FROM fire WHERE year IN (%s)', paste(years, collapse = ', '))
   x <- sf::st_read(fires, query = q, quiet = TRUE)
@@ -170,5 +180,43 @@ fire_cells <- function(fires, years, template) {
   if (length(cells) == 0) {
     return(empty)
   }
-  data.table::data.table(cell = as.numeric(cells), year = as.integer(terra::extract(r, cells)[[1]]))
+  out <- data.table::data.table(
+    cell = as.numeric(cells),
+    year = as.integer(terra::extract(r, cells)[[1]])
+  )
+  if (!is.null(unburned)) {
+    out <- drop_unburned(out, unburned, template)
+  }
+  out
+}
+
+#' @title Leave out cells CanLaBS rates unburned for their fire
+#' @param x data.table. `cell` (in `template`) and `year`, from [fire_cells()].
+#' @param unburned list. See [fire_cells()].
+#' @param template character. The grid `x$cell` refers to.
+#' @return `x` without the unburned cells.
+#' @keywords internal
+#' @noRd
+drop_unburned <- function(x, unburned, template) {
+  thr <- unburned$dnbr
+  if (length(thr) != 1 || is.na(suppressWarnings(as.numeric(thr)))) {
+    stop('landscape: fire: unburned_dnbr must be one number (dNBR x 1000)', call. = FALSE)
+  }
+  from <- as.integer(unburned$first_year %||% 1985L)
+  check <- which(x$year >= from)
+  if (!length(check)) {
+    return(x)
+  }
+  dnbr <- terra::rast(unburned$maps[1])
+  cyear <- terra::rast(unburned$maps[2])
+  k <- fine_index(x$cell[check], dnbr, template)
+  inside <- !is.na(k)
+  d <- rep(NA_real_, length(check))
+  y <- rep(NA_integer_, length(check))
+  if (any(inside)) {
+    d[inside] <- terra::extract(dnbr, k[inside])[[1]]
+    y[inside] <- as.integer(terra::extract(cyear, k[inside])[[1]])
+  }
+  drop <- check[!is.na(d) & !is.na(y) & y == x$year[check] & d < as.numeric(thr)]
+  if (length(drop)) x[-drop] else x
 }

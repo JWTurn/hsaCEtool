@@ -405,6 +405,12 @@ landscape:
     last_year: 2025       # last year of fires in nbac
     recent_years: 2       # years counted as recent for rows without a class
     year_from: previous   # as landscape: harvest: year_from, for build: fire_year
+    # unburned_dnbr: 105  # leave out cells inside an outline that CanLaBS (landscape:
+                          # fire_severity:) rates below this dNBR for that fire (unburned
+                          # patches), from its first_year (1985); earlier fires, cells with no
+                          # dNBR, and cells CanLaBS describes for a later fire are kept. 105 is
+                          # BC's unburned/low break (BARC); Palm et al. 2022 (caribou) used 100.
+                          # (Not set here, so projects without it do not rerun.)
 
   # Fire severity (layer-table builds severity_dnbr, _high, _moderate, _unknown, _before;
   # used only if the layer table has such rows): how severely each cell's most recent fire
