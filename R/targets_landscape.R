@@ -82,12 +82,24 @@ targets_landscape <- function(cfg) {
       targets_landcover(built, cfg$landscape$landcover$window_m, web_cue),
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
       targets_terrain(built, cfg$landscape$terrain, web_cue),
-      targets_fire(built, cfg$landscape$fire, need_history = need_history, age_first = age_first),
+      targets_fire(
+        built,
+        cfg$landscape$fire,
+        need_history = need_history,
+        age_first = age_first,
+        severity_first = cfg$landscape$fire_severity$first_year %||% 1985L,
+        web_cue = web_cue
+      ),
       targets_forest_age(
         built,
         cfg$landscape$forest_age,
         web_cue,
         vri_releases(cfg$landscape$species$vri)
+      ),
+      targets_fire_severity_maps(
+        nrow(sev) > 0 || !is.null(cfg$landscape$fire$unburned_dnbr),
+        cfg$landscape$fire_severity,
+        web_cue
       ),
       targets_fire_severity(built, cfg$landscape$fire_severity, web_cue),
       targets_vri_releases(vri_releases(cfg$landscape$species$vri)),
@@ -1028,10 +1040,22 @@ targets_terrain <- function(built, tcfg, web_cue = tar_cue()) {
 #'   (forest age uses it).
 #' @param age_first integer or NULL. With forest age reset by disturbance: the
 #'   forest age rows' first years (NA = the layer year range's first).
-#' @return list of targets.
+#' @param severity_first integer. First fire year CanLaBS covers (for `unburned_dnbr`).
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`), for the
+#'   CanLaD maps of `no_outline`.
+#' @return list of targets. With `unburned_dnbr`, unburned cells are left out of the
+#'   history (see [fire_cells()]); with `no_outline`, fires CanLaD and NTEMS agree on with no
+#'   outline are added (see [targets_fire_no_outline()]).
 #' @keywords internal
 #' @noRd
-targets_fire <- function(built, fcfg, need_history = FALSE, age_first = NULL) {
+targets_fire <- function(
+  built,
+  fcfg,
+  need_history = FALSE,
+  age_first = NULL,
+  severity_first = 1985L,
+  web_cue = tar_cue()
+) {
   rows <- built[startsWith(build, 'fire_')]
   if (nrow(rows) == 0 && !need_history) {
     return(list())
@@ -1046,6 +1070,10 @@ targets_fire <- function(built, fcfg, need_history = FALSE, age_first = NULL) {
   # every layer needs only each cell's most recent fire up to its year, so fires
   # up to the first year built go onto the grid together, later years one by one
   first <- year_bound(c(rows$first_year, age_first), 1)
+  # leaving out unburned cells needs one group per year from CanLaBS's first year, so an
+  # older fire shows where a later one is left out
+  mask <- !is.null(fcfg$unburned_dnbr)
+  cutoff <- if (mask) min(first + 1L, as.integer(severity_first)) else first + 1L
   nfdb <- !isFALSE(fcfg$pre1972)
   out <- list(
     tar_target_raw(
@@ -1082,17 +1110,47 @@ targets_fire <- function(built, fcfg, need_history = FALSE, age_first = NULL) {
     ),
     tar_target_raw(
       'fire_groups',
-      substitute(fire_year_groups(fire_polygons, FIRST + 1L), list(FIRST = first)),
+      if (mask) {
+        substitute(fire_year_groups(fire_polygons, CUT), list(CUT = cutoff))
+      } else {
+        substitute(fire_year_groups(fire_polygons, FIRST + 1L), list(FIRST = first))
+      },
       iteration = 'list'
     ),
-    tar_target(
-      fire_history_parts,
-      fire_cells(fire_polygons, fire_groups, template_margin),
-      pattern = map(fire_groups),
-      iteration = 'list'
-    ),
-    tar_target(fire_history, unique(data.table::rbindlist(fire_history_parts)))
+    if (mask) {
+      tar_target_raw(
+        'fire_history_parts',
+        substitute(
+          fire_cells(
+            fire_polygons,
+            fire_groups,
+            template_margin,
+            unburned = list(
+              maps = fire_severity_maps,
+              dnbr = cfg_fire$unburned_dnbr,
+              first_year = SF
+            )
+          ),
+          list(SF = as.integer(severity_first))
+        ),
+        pattern = quote(map(fire_groups)),
+        iteration = 'list'
+      )
+    } else {
+      tar_target(
+        fire_history_parts,
+        fire_cells(fire_polygons, fire_groups, template_margin),
+        pattern = map(fire_groups),
+        iteration = 'list'
+      )
+    },
+    if (is.null(fcfg$no_outline)) {
+      tar_target(fire_history, unique(data.table::rbindlist(fire_history_parts)))
+    }
   )
+  if (!is.null(fcfg$no_outline)) {
+    out <- c(out, targets_fire_no_outline(web_cue))
+  }
   out <- Filter(Negate(is.null), out)
   if (nrow(rows) == 0) {
     return(out)
@@ -1338,27 +1396,22 @@ targets_forest_age_vri <- function(rows, acfg, web_cue, releases) {
   )
   c(out, pick_targets(rows, 'forest_age_files', function(i) 'forest_age'))
 }
-#' @title Targets: yearly fire severity
-#' @description With severity rows in the layer table (`severity_dnbr`,
-#'   `severity_high`, `severity_moderate`, `severity_unknown`, `severity_before`; `class` = years counted as recent,
-#'   blank for any fire): the settings (`cfg_fire_severity`), the two CanLaBS
-#'   rasters, each tracked by its web address and put onto the finest template,
-#'   then for each window one target per year building every metric and
-#'   resolution asked for (see [build_fire_severity_year()]), and one
-#'   `layer_files_<name>` per row. Uses the fire history (`fire_history`).
-#' @param built data.table. The layer-table rows with a `build`.
+#' @title Targets: CanLaBS maps on the finest template
+#' @description The settings (`cfg_fire_severity`) and the two CanLaBS rasters (dNBR and
+#'   fire year), each tracked by its web address and put onto the finest template
+#'   (`fire_severity_maps`). Made for the severity layers and for leaving unburned cells
+#'   out of the fire history (`landscape: fire: unburned_dnbr`).
+#' @param needed logical. Make them.
 #' @param scfg named list. `landscape: fire_severity:`.
 #' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
-  rows <- built[startsWith(build, 'severity_')]
-  if (nrow(rows) == 0) {
+targets_fire_severity_maps <- function(needed, scfg, web_cue = tar_cue()) {
+  if (!needed) {
     return(list())
   }
-  rows[, window := as.integer(class)]
-  out <- list(
+  list(
     tar_target(cfg_fire_severity, cfg$landscape$fire_severity),
     source_target('fire_severity_dnbr_file', scfg$dnbr, quote(cfg_fire_severity$dnbr), web_cue),
     source_target(
@@ -1388,6 +1441,91 @@ targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
       format = 'file'
     )
   )
+}
+#' @title Targets: fires with no outline that CanLaD and NTEMS agree on
+#' @description With `landscape: fire: no_outline:`: CanLaD's annual maps for its years
+#'   (`canlad: first_year`, `last_year`; each tracked by its web address), their cells of
+#'   `canlad: code` (wildfire), NTEMS's fire cells, the cells both record within
+#'   `within_years` with no outline of those years (see [no_outline_fire_cells()]), and
+#'   `fire_history` with them added.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_fire_no_outline <- function(web_cue = tar_cue()) {
+  list(
+    tar_target(
+      fire_canlad_years,
+      seq(cfg_fire$no_outline$canlad$first_year, cfg_fire$no_outline$canlad$last_year)
+    ),
+    tar_target(
+      fire_canlad_file,
+      fill_year(cfg_fire$no_outline$canlad$url, fire_canlad_years),
+      pattern = map(fire_canlad_years),
+      format = 'url',
+      cue = web_cue
+    ),
+    tar_target(
+      fire_canlad_parts,
+      canlad_annual_harvest(
+        fire_canlad_file,
+        fire_canlad_years,
+        template_margin,
+        cfg_fire$no_outline$canlad$code %||% 1L,
+        cfg_access$access,
+        cfg_access$cache
+      ),
+      pattern = map(fire_canlad_file, fire_canlad_years),
+      iteration = 'list'
+    ),
+    tar_target(
+      fire_ntems,
+      ntems_fire_cells(
+        cfg_fire$no_outline$ntems$url,
+        template_margin,
+        cfg_fire$no_outline$ntems$target_file,
+        cfg_fire$no_outline$ntems$first_year %||% 1985L,
+        cfg_fire$no_outline$ntems$last_year %||% 2022L,
+        cfg_access$access,
+        cfg_access$cache
+      )
+    ),
+    tar_target(
+      fire_no_outline,
+      no_outline_fire_cells(
+        fire_ntems,
+        data.table::rbindlist(fire_canlad_parts),
+        fire_polygons,
+        template_margin,
+        cfg_fire$no_outline$within_years %||% 1L
+      )
+    ),
+    tar_target(
+      fire_history,
+      unique(data.table::rbindlist(c(fire_history_parts, list(fire_no_outline))))
+    )
+  )
+}
+#' @title Targets: yearly fire severity
+#' @description With severity rows in the layer table (`severity_dnbr`,
+#'   `severity_high`, `severity_moderate`, `severity_unknown`, `severity_before`; `class` = years counted as recent,
+#'   blank for any fire): with the CanLaBS maps of [targets_fire_severity_maps()],
+#'   for each window one target per year building every metric and
+#'   resolution asked for (see [build_fire_severity_year()]), and one
+#'   `layer_files_<name>` per row. Uses the fire history (`fire_history`).
+#' @param built data.table. The layer-table rows with a `build`.
+#' @param scfg named list. `landscape: fire_severity:`.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
+  rows <- built[startsWith(build, 'severity_')]
+  if (nrow(rows) == 0) {
+    return(list())
+  }
+  rows[, window := as.integer(class)]
+  out <- list()
   rows[, key := fifelse(is.na(window), 'fire_severity', paste0('fire_severity_w', window))]
   for (k in unique(rows$key)) {
     kr <- rows[key == k]

@@ -4,7 +4,7 @@
 \alias{fire_cells}
 \title{Burned 30 m cells for a group of fire years}
 \usage{
-fire_cells(fires, years, template)
+fire_cells(fires, years, template, unburned = NULL)
 }
 \arguments{
 \item{fires}{character. GeoPackage from \code{\link[=prep_fire_polygons]{prep_fire_polygons()}}.}
@@ -12,6 +12,16 @@ fire_cells(fires, years, template)
 \item{years}{integer. Fire years.}
 
 \item{template}{character. Template raster file (the one with a margin).}
+
+\item{unburned}{list or NULL. Leave out unburned cells inside outlines:
+\code{maps} (the CanLaBS dNBR and fire-year rasters on the finest template, from
+\code{\link[=prep_fire_severity_map]{prep_fire_severity_map()}}), \code{dnbr} (a cell whose dNBR is below this, for
+the fire CanLaBS records in that year, did not burn) and \code{first_year}
+(first fire year CanLaBS covers; earlier fires are kept as they are). A
+cell with no dNBR, or whose CanLaBS fire is of another year (it burned
+again later), is kept. Use groups with one year each from \code{first_year}
+(see \code{\link[=fire_year_groups]{fire_year_groups()}}), so an older fire shows where a later one is
+left out.}
 }
 \value{
 data.table with columns \code{cell} (cell number in \code{template}) and \code{year}.
@@ -19,7 +29,8 @@ data.table with columns \code{cell} (cell number in \code{template}) and \code{y
 \description{
 Puts the fires of \code{years} onto the template grid (a cell burns
 when its centre is inside a fire). For several years, each cell keeps its
-most recent one.
+most recent one. With \code{unburned}, cells inside an outline that CanLaBS
+rates unburned for that very fire are left out (see below).
 }
 \author{
 Julie W. Turner

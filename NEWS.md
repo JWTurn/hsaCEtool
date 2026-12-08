@@ -1,5 +1,17 @@
 # hsaCEtool 0.0.0.9000
 
+- Fire history without unburned patches: `landscape: fire: unburned_dnbr` (e.g. 105)
+  leaves out cells inside a fire outline that CanLaBS rates below that dNBR for that very
+  fire, from CanLaBS's first year (1985). An earlier fire of the cell then shows through
+  (each year from 1985 is put on the grid on its own). Fires before 1985, cells with no dNBR,
+  and cells whose CanLaBS fire is a later one are kept. Unset: the fire history is unchanged.
+  The CanLaBS maps are now made for this or for severity layers
+  (`targets_fire_severity_maps()`), with their commands unchanged.
+- Fires with no outline: `landscape: fire: no_outline:` adds cells where CanLaD wildfire
+  (code 1) and NTEMS fire are within `within_years` (1) of each other and no NBAC/NFDB
+  outline of those years covers the cell, dated by NTEMS's year
+  (`ntems_fire_cells()`, `no_outline_fire_cells()`). Unset: unchanged.
+
 - Forest age from VRI: `landscape: forest_age: source: vri` builds stand age each year
   from the VRI releases of `landscape: species: vri:` and each cell's last harvest or fire,
   with the release picked as for species (`build_forest_age_vri_year()`): years since the
