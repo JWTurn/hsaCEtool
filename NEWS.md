@@ -1,5 +1,17 @@
 # hsaCEtool 0.0.0.9000
 
+- BC cutblocks from a file: when `landscape: harvest: bc_cutblocks:` gives a
+  `url` ending in .zip, .gdb or .gpkg (e.g. through a project inputs-table row
+  for the record's whole-province "Complete Download", `Cut_Block_all_BC.zip`,
+  about 560 MB, with `layer: Cut_Block_all_BC`), or a `path`, the file is
+  downloaded once into `paths: input_cache` and read from there
+  (`read_bc_cutblocks_file()`). No catalogue query, so a dropped connection
+  cannot stop the run, and a change to the catalogue record's description
+  (which reran the download and found the same cutblocks) no longer reruns it. A catalogue record stays the default,
+  with its targets unchanged. Kept cutblock columns are now matched whatever
+  their case (the file has `Data_Source`); the catalogue's are already upper
+  case, so their output is unchanged.
+
 - Human disturbance sources: four new optional settings for each file under
   `landscape: disturbance: sources: <name>: files:`. `layer` reads a named
   layer instead of the first (e.g. one yearly snapshot of several in a
