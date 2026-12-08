@@ -103,7 +103,7 @@ targets_landscape <- function(cfg) {
       ),
       targets_fire_severity(built, cfg$landscape$fire_severity, web_cue),
       targets_vri_releases(vri_releases(cfg$landscape$species$vri)),
-      targets_events(nrow(sp) > 0 || age_vri),
+      targets_events(nrow(sp) > 0 || age_vri, cfg$landscape$events, web_cue),
       targets_species(built, cfg)
     )
   }
@@ -442,20 +442,168 @@ targets_vri_releases <- function(releases) {
 #' @description For the layers that need each cell's last and next event (tree species
 #'   and forest age from VRI): the settings (`cfg_regrowth`, `cfg_events`) and the table of
 #'   each cell's harvests and fires (`disturb_events`, see [disturbance_events()]).
+#'   With `landscape: events: stand_replacing:`, the table's fires are those of
+#'   [targets_events_fire()] instead of `fire_history`.
 #' @param needed logical. Make them.
+#' @param ecfg named list. `landscape: events:`.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_events <- function(needed) {
+targets_events <- function(needed, ecfg = NULL, web_cue = tar_cue()) {
   if (!needed) {
     return(list())
   }
-  list(
-    tar_target(cfg_regrowth, cfg$landscape$regrowth),
-    tar_target(cfg_events, cfg$landscape$events),
+  sr <- !is.null(ecfg$stand_replacing)
+  c(
+    list(
+      tar_target(cfg_regrowth, cfg$landscape$regrowth),
+      tar_target(cfg_events, cfg$landscape$events),
+      if (sr) {
+        tar_target(
+          disturb_events,
+          disturbance_events(harvest_history, events_fire, cfg_events$salvage_years)
+        )
+      } else {
+        tar_target(
+          disturb_events,
+          disturbance_events(harvest_history, fire_history, cfg_events$salvage_years)
+        )
+      }
+    ),
+    if (sr) targets_events_fire(ecfg$stand_replacing, web_cue)
+  )
+}
+#' @title Targets: fires that replaced the stand
+#' @description For `landscape: events: stand_replacing:`: the fire outlines on the grid
+#'   one year at a time from `check_from` (earlier years together, each cell's last), the
+#'   records that confirm them (CanLaD's annual maps, NTEMS, Pre-CanLaD, each only if set)
+#'   and `events_fire` (see [stand_replacing_fires()]).
+#' @param scfg named list. `landscape: events: stand_replacing:`.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_events_fire <- function(scfg, web_cue = tar_cue()) {
+  pc <- !is.null(scfg$precanlad)
+  cl <- !is.null(scfg$canlad)
+  nt <- !is.null(scfg$ntems)
+  out <- list(
+    tar_target(cfg_stand_replacing, cfg$landscape$events$stand_replacing),
     tar_target(
-      disturb_events,
-      disturbance_events(harvest_history, fire_history, cfg_events$salvage_years)
+      events_fire_groups,
+      fire_year_groups(fire_polygons, cfg_stand_replacing$check_from %||% 1950L),
+      iteration = 'list'
+    ),
+    tar_target(
+      events_fire_outline,
+      fire_cells(fire_polygons, events_fire_groups, template_margin),
+      pattern = map(events_fire_groups),
+      iteration = 'list'
+    )
+  )
+  if (cl) {
+    out <- c(
+      out,
+      list(
+        tar_target(
+          events_canlad_years,
+          seq(cfg_stand_replacing$canlad$first_year, cfg_stand_replacing$canlad$last_year)
+        ),
+        tar_target(
+          events_canlad_file,
+          fill_year(cfg_stand_replacing$canlad$url, events_canlad_years),
+          pattern = map(events_canlad_years),
+          format = 'url',
+          cue = web_cue
+        ),
+        tar_target(
+          events_canlad,
+          canlad_annual_harvest(
+            events_canlad_file,
+            events_canlad_years,
+            template_margin,
+            cfg_stand_replacing$canlad$code %||% 1L,
+            cfg_access$access,
+            cfg_access$cache
+          ),
+          pattern = map(events_canlad_file, events_canlad_years),
+          iteration = 'list'
+        )
+      )
+    )
+  }
+  if (nt) {
+    out <- c(
+      out,
+      list(
+        tar_target(
+          events_ntems,
+          ntems_fire_cells(
+            cfg_stand_replacing$ntems$url,
+            template_margin,
+            cfg_stand_replacing$ntems$target_file,
+            cfg_stand_replacing$ntems$first_year %||% 1985L,
+            cfg_stand_replacing$ntems$last_year %||% 2022L,
+            cfg_access$access,
+            cfg_access$cache
+          )
+        )
+      )
+    )
+  }
+  if (pc) {
+    out <- c(
+      out,
+      list(
+        tar_target(
+          events_precanlad_files,
+          c(cfg_stand_replacing$precanlad$type_url, cfg_stand_replacing$precanlad$year_url),
+          format = 'url',
+          cue = web_cue
+        ),
+        tar_target(
+          events_precanlad,
+          canlad_old_harvest(
+            events_precanlad_files[1],
+            events_precanlad_files[2],
+            template_margin,
+            cfg_stand_replacing$precanlad$code %||% 2L,
+            cfg_access$access,
+            cfg_access$cache,
+            unknown_year = cfg_stand_replacing$precanlad$unknown_year
+          )
+        )
+      )
+    )
+  }
+  c(
+    out,
+    list(
+      tar_target_raw(
+        'events_fire',
+        substitute(
+          stand_replacing_fires(
+            data.table::rbindlist(events_fire_outline),
+            canlad = CL,
+            ntems = NT,
+            precanlad = PC,
+            no_outline = NO,
+            check_from = cfg_stand_replacing$check_from %||% 1950L,
+            landsat_from = cfg_stand_replacing$landsat_from %||% 1985L,
+            canlad_after = cfg_stand_replacing$canlad$years_after %||% 1L,
+            ntems_within = cfg_stand_replacing$ntems$within_years %||% 1L,
+            precanlad_within = cfg_stand_replacing$precanlad$within_years %||% 1L,
+            precanlad_alone = isTRUE(cfg_stand_replacing$precanlad$alone)
+          ),
+          list(
+            CL = if (cl) quote(data.table::rbindlist(events_canlad)),
+            NT = if (nt) quote(events_ntems),
+            PC = if (pc) quote(events_precanlad),
+            NO = if (isTRUE(scfg$no_outline)) quote(fire_no_outline)
+          )
+        )
+      )
     )
   )
 }
@@ -1073,7 +1221,16 @@ targets_fire <- function(
   # leaving out unburned cells needs one group per year from CanLaBS's first year, so an
   # older fire shows where a later one is left out
   mask <- !is.null(fcfg$unburned_dnbr)
-  cutoff <- if (mask) min(first + 1L, as.integer(severity_first)) else first + 1L
+  # first is a call when the rows leave their years to the layer years: then the target
+  # works the cutoff out
+  sf <- as.integer(severity_first)
+  cutoff <- if (!mask) {
+    substitute(FIRST + 1L, list(FIRST = first))
+  } else if (is.numeric(first)) {
+    min(first + 1L, sf)
+  } else {
+    substitute(min(FIRST + 1L, SF), list(FIRST = first, SF = sf))
+  }
   nfdb <- !isFALSE(fcfg$pre1972)
   out <- list(
     tar_target_raw(

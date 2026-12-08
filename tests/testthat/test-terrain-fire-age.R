@@ -486,6 +486,23 @@ test_that('targets_fire: with unburned_dnbr, one group per year from CanLaBS and
   expect_match(cmd(masked, 'fire_history_parts'), 'fire_severity_maps', fixed = TRUE)
 })
 
+test_that('targets_fire: with unburned_dnbr and rows without years, the target finds the cutoff', {
+  rows <- data.table::data.table(
+    name = 'fire_90',
+    build = 'fire_year',
+    class = NA_character_,
+    resolution = 90,
+    first_year = NA_integer_,
+    last_year = NA_integer_,
+    yearly = TRUE
+  )
+  fcfg <- list(nbac = list(url = 'a'), nfdb = list(url = 'b'), recent_years = 2)
+  t <- targets_fire(rows, c(fcfg, list(unburned_dnbr = 105)), severity_first = 1985L)
+  g <- purrr::keep(t, function(x) !is.null(x) && x$settings$name == 'fire_groups')[[1]]
+  expect_match(paste(deparse(g$command$expr), collapse = ''), 'min(min(fill_years', fixed = TRUE)
+  expect_match(paste(deparse(g$command$expr), collapse = ''), '1985L')
+})
+
 test_that('no-outline fires: NTEMS and CanLaD wildfire within a year, no outline of those years', {
   dir <- withr::local_tempdir()
   tf <- small_templates(dir)

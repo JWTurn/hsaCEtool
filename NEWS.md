@@ -1,5 +1,18 @@
 # hsaCEtool 0.0.0.9000
 
+- Stand-replacing fires for species and forest age: `landscape: events: stand_replacing:`
+  puts in the event table (`disturb_events`) only the outline fires a satellite record
+  sees (`stand_replacing_fires()`, targets `events_fire*`): before `check_from` (1950) every
+  outline cell; then to `landsat_from - 1` (1984) where Pre-CanLaD records fire within a
+  year, plus Pre-CanLaD fire with no outline (`alone`); from 1985 where CanLaD wildfire is
+  in the outline's year or the next, or NTEMS fire within a year; plus the `no_outline`
+  fires. A fire no record sees left the stand as it was. The fire covariates keep
+  `fire_history`. Unset: the table uses `fire_history`, as before.
+- Fix: `check_config()` no longer asks `forest_age: source: vri` for its own url and years;
+  it checks the VRI releases and the `vri: fallback:` source instead.
+- Fix: `landscape: fire: unburned_dnbr` failed with layer rows that leave their years blank
+  (the cutoff year is now worked out in the `fire_groups` target).
+
 - Fire history without unburned patches: `landscape: fire: unburned_dnbr` (e.g. 105)
   leaves out cells inside a fire outline that CanLaBS rates below that dNBR for that very
   fire, from CanLaBS's first year (1985). An earlier fire of the cell then shows through

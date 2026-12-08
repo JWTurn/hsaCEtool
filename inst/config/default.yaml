@@ -477,6 +477,34 @@ landscape:
                           # (0 = same year only) counts as salvage logging, part of the fire
                           # event; the harvest is still kept in the table. null: every harvest
                           # is its own event
+    # stand_replacing:    # fires in the table (so for species and forest age from VRI) only
+                          # where a satellite record sees them (stand_replacing_fires()); a
+                          # fire no record sees left the stand standing. Unset: every cell of
+                          # the fire history (landscape: fire:). (Not set here, so projects
+                          # without it do not rerun.)
+    #   check_from: 1950  # outlines before this year all count (no record to check them)
+    #   landsat_from: 1985  # from check_from to the year before this, Pre-CanLaD checks them
+    #   precanlad:        # Pre-CanLaD fire within within_years of the outline's year; with
+    #                     # alone: true, its fire with no outline counts too
+    #     type_input: precanlad_v2_type  # a project's inputs rows (Pre-CanLaD v2)
+    #     year_input: precanlad_v2_year
+    #     code: 2         # fire
+    #     unknown_year: 1955
+    #     within_years: 1
+    #     alone: true
+    #   canlad:           # from landsat_from: CanLaD wildfire in the outline's year or up to
+    #                     # years_after later ...
+    #     input: canlad_annual
+    #     code: 1
+    #     first_year: 1985
+    #     last_year: 2024
+    #     years_after: 1
+    #   ntems:            # ... or NTEMS fire within within_years
+    #     input: ntems_fire  # a project's inputs row
+    #     first_year: 1985
+    #     last_year: 2022
+    #     within_years: 1
+    #   no_outline: true  # add the fires of landscape: fire: no_outline
 
   # Forest age: yearly age of forested 30 m cells (build: forest_age), averaged
   # over each cell's forested 30 m cells. Each year uses the latest map at or
