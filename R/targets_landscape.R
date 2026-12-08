@@ -50,13 +50,17 @@ targets_landscape <- function(cfg) {
     web_cue <- tar_cue(file = !isFALSE(cfg$run$check_web_files))
     # forest age reset by fire and harvest needs both histories
     age <- built[build == 'forest_age']
-    reset <- nrow(age) > 0 && isTRUE(cfg$landscape$forest_age$reset_by_disturbance)
-    age_first <- if (reset) age$first_year
+    # forest age from VRI releases needs each cell's last and next event, as species
+    age_vri <- nrow(age) > 0 && identical(cfg$landscape$forest_age$source, 'vri')
+    reset <- nrow(age) > 0 &&
+      !age_vri &&
+      isTRUE(cfg$landscape$forest_age$reset_by_disturbance)
+    age_first <- if (reset || age_vri) age$first_year
     # tree species from VRI need both histories too (each cell's last and next event)
     sp <- built[startsWith(build, 'species_')]
     # fire severity needs each cell's most recent fire
     sev <- built[startsWith(build, 'severity_')]
-    need_history <- reset || nrow(sp) > 0 || nrow(sev) > 0
+    need_history <- reset || age_vri || nrow(sp) > 0 || nrow(sev) > 0
     if (nrow(sp)) {
       age_first <- c(age_first, sp$first_year)
     }
@@ -79,9 +83,15 @@ targets_landscape <- function(cfg) {
       targets_disturbance(built, cfg$landscape$disturbance, cfg$config_dir),
       targets_terrain(built, cfg$landscape$terrain, web_cue),
       targets_fire(built, cfg$landscape$fire, need_history = need_history, age_first = age_first),
-      targets_forest_age(built, cfg$landscape$forest_age, web_cue),
+      targets_forest_age(
+        built,
+        cfg$landscape$forest_age,
+        web_cue,
+        vri_releases(cfg$landscape$species$vri)
+      ),
       targets_fire_severity(built, cfg$landscape$fire_severity, web_cue),
       targets_vri_releases(vri_releases(cfg$landscape$species$vri)),
+      targets_events(nrow(sp) > 0 || age_vri),
       targets_species(built, cfg)
     )
   }
@@ -416,12 +426,32 @@ targets_vri_releases <- function(releases) {
     )
   ))
 }
+#' @title Targets: each cell's harvests and fires, and the regrowth settings
+#' @description For the layers that need each cell's last and next event (tree species
+#'   and forest age from VRI): the settings (`cfg_regrowth`, `cfg_events`) and the table of
+#'   each cell's harvests and fires (`disturb_events`, see [disturbance_events()]).
+#' @param needed logical. Make them.
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_events <- function(needed) {
+  if (!needed) {
+    return(list())
+  }
+  list(
+    tar_target(cfg_regrowth, cfg$landscape$regrowth),
+    tar_target(cfg_events, cfg$landscape$events),
+    tar_target(
+      disturb_events,
+      disturbance_events(harvest_history, fire_history, cfg_events$salvage_years)
+    )
+  )
+}
 #' @title Targets: yearly tree species layers from VRI releases
 #' @description With species rows in the layer table (`species_share`, `species_share_cell`,
 #'   `species_crown`, `species_crown_cell`; `class` = model species): the settings
-#'   (`cfg_species`, `cfg_regrowth`, `cfg_events`), the species crosswalk file, the table of
-#'   each cell's harvests and fires (`disturb_events`, see [disturbance_events()]), then one
-#'   target per year building every species, value and resolution asked for (see
+#'   (`cfg_species`), the species crosswalk file, then (with [targets_events()]'s
+#'   `cfg_regrowth` and `disturb_events`) one target per year building every species, value and resolution asked for (see
 #'   [build_species_year()]), and one `layer_files_<name>` per row.
 #' @param built data.table. The layer-table rows with a `build`.
 #' @param cfg named list. All settings.
@@ -437,13 +467,7 @@ targets_species <- function(built, cfg) {
   grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', rel$year), as.symbol)))
   out <- list(
     tar_target(cfg_species, cfg$landscape$species[c('source', 'window_m')]),
-    tar_target(cfg_regrowth, cfg$landscape$regrowth),
-    tar_target(cfg_events, cfg$landscape$events),
     tar_target_raw('species_crosswalk_file', cfg$landscape$species$crosswalk, format = 'file'),
-    tar_target(
-      disturb_events,
-      disturbance_events(harvest_history, fire_history, cfg_events$salvage_years)
-    ),
     tar_target_raw('species_years', years_call(rows)),
     tar_target_raw(
       'species_files',
@@ -1132,13 +1156,17 @@ targets_fire <- function(built, fcfg, need_history = FALSE, age_first = NULL) {
 #' @param built data.table. The layer-table rows with a `build`.
 #' @param acfg named list. `landscape: forest_age:`.
 #' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @param releases data.table or NULL. From [vri_releases()], for `source: vri`.
 #' @return list of targets.
 #' @keywords internal
 #' @noRd
-targets_forest_age <- function(built, acfg, web_cue = tar_cue()) {
+targets_forest_age <- function(built, acfg, web_cue = tar_cue(), releases = NULL) {
   rows <- built[build == 'forest_age']
   if (nrow(rows) == 0) {
     return(list())
+  }
+  if (identical(acfg$source, 'vri')) {
+    return(targets_forest_age_vri(rows, acfg, web_cue, releases))
   }
   resets <- if (isTRUE(acfg$reset_by_disturbance)) {
     quote(unique(data.table::rbindlist(list(harvest_history, fire_history))))
@@ -1198,6 +1226,114 @@ targets_forest_age <- function(built, acfg, web_cue = tar_cue()) {
       ),
       pattern = quote(map(forest_age_years)),
       format = 'file'
+    )
+  )
+  c(out, pick_targets(rows, 'forest_age_files', function(i) 'forest_age'))
+}
+#' @title Targets: yearly forest age from VRI releases
+#' @description For `landscape: forest_age: source: vri`: with `vri: fallback:` (e.g.
+#'   `scanfi`), that source's age maps needed (as for `source: scanfi`, kept under its own
+#'   folder), then one target per year building every resolution asked for (see
+#'   [build_forest_age_vri_year()], with the VRI release grids, `disturb_events` and
+#'   `cfg_regrowth`), and one `layer_files_<name>` per layer-table row.
+#' @param rows data.table. The `forest_age` rows of the layer table.
+#' @param acfg named list. `landscape: forest_age:`.
+#' @param web_cue tar_cue for the web sources (see `run: check_web_files`).
+#' @param releases data.table. From [vri_releases()].
+#' @return list of targets.
+#' @keywords internal
+#' @noRd
+targets_forest_age_vri <- function(rows, acfg, web_cue, releases) {
+  if (is.null(releases) || !nrow(releases)) {
+    stop(
+      'landscape: forest_age: source: vri needs VRI releases (landscape: species: vri: releases:)',
+      call. = FALSE
+    )
+  }
+  fb <- acfg$vri$fallback
+  if (!is.null(fb) && is.null(acfg[[fb]])) {
+    stop(
+      'landscape: forest_age: vri: fallback: ',
+      fb,
+      ' has no settings (landscape: forest_age: ',
+      fb,
+      ':)',
+      call. = FALSE
+    )
+  }
+  grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', releases$year), as.symbol)))
+  out <- list()
+  if (!is.null(fb)) {
+    out <- list(
+      tar_target_raw(
+        'forest_age_map_years',
+        substitute(
+          age_maps_used(unlist(cfg_forest_age[[FB]]$years), FY, LY),
+          list(FB = fb, FY = year_bound(rows$first_year, 1), LY = year_bound(rows$last_year, 2))
+        )
+      ),
+      tar_target_raw(
+        'forest_age_map_file',
+        substitute(fill_year(cfg_forest_age[[FB]]$url, forest_age_map_years), list(FB = fb)),
+        pattern = quote(map(forest_age_map_years)),
+        format = 'url',
+        cue = web_cue
+      ),
+      tar_target_raw(
+        'forest_age_maps',
+        substitute(
+          prep_forest_age_map(
+            forest_age_map_file,
+            templates,
+            file.path(
+              landscape_dir,
+              'forest_age',
+              FB,
+              paste0('map_', forest_age_map_years, '.tif')
+            ),
+            cfg_forest_age[[FB]]$archive_file,
+            isTRUE(cfg_forest_age[[FB]]$zero_is_na),
+            cfg_access$access,
+            cfg_access$cache
+          ),
+          list(FB = fb)
+        ),
+        pattern = quote(map(forest_age_map_file, forest_age_map_years)),
+        format = 'file'
+      )
+    )
+  }
+  out <- c(
+    out,
+    list(
+      tar_target_raw('forest_age_years', years_call(rows)),
+      tar_target_raw(
+        'forest_age_files',
+        substitute(
+          build_forest_age_vri_year(
+            GRIDS,
+            ASOF,
+            forest_age_years,
+            disturb_events,
+            fallback_maps = FBMAPS,
+            fallback_years = FBYEARS,
+            regrowth = cfg_regrowth,
+            resolutions = RES,
+            templates = templates,
+            out_dir = file.path(landscape_dir, 'forest_age', 'vri'),
+            margin = template_margin
+          ),
+          list(
+            GRIDS = grids,
+            ASOF = releases$asof,
+            FBMAPS = if (is.null(fb)) NULL else quote(forest_age_maps),
+            FBYEARS = if (is.null(fb)) NULL else quote(forest_age_map_years),
+            RES = sort(unique(rows$resolution))
+          )
+        ),
+        pattern = quote(map(forest_age_years)),
+        format = 'file'
+      )
     )
   )
   c(out, pick_targets(rows, 'forest_age_files', function(i) 'forest_age'))

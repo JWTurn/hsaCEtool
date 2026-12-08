@@ -465,6 +465,10 @@ landscape:
   forest_age:
     source: scanfi        # scanfi (SCANFI v2, a map every 5 years 1985-2025) or ntems
                           # (NTEMS, 2019 only, as in NMC_CEtool)
+                          # or vri: from the VRI releases of landscape: species: vri:
+                          # and each cell's last harvest or fire, as for species
+                          # (build_forest_age_vri_year(); needs forestInputs), with
+                          # vri: fallback: scanfi (or ntems) where VRI has no age
     reset_by_disturbance: true  # true: a cell burned (fire) or harvested (CanLaD) after the
                           # map's year gets the years since; false: map ages only
     scanfi:
@@ -487,6 +491,9 @@ landscape:
     photo_age_margin: 5   # a stand VRI photographed after its last event, more than this many
                           # years older than the event, is standing forest (an unburned or
                           # uncut patch), not regenerating
+    # photo_keep_types: [harvest]  # event types after which that holds (unset: fire and
+                          # harvest). Also used by stand age from VRI (forest_age: source:
+                          # vri). (Not set here, so projects without it do not rerun.)
 
   # Tree species: crown closure by species (SCANFI) and species composition (BC VRI),
   # read for an area by read_scanfi_species() and read_vri_species(). Species layers
