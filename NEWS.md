@@ -1,5 +1,30 @@
 # hsaCEtool 0.0.0.9000
 
+- Inputs table: a restricted input may leave `url` and `path` blank, so its link stays out of
+  tracked files; each computer gives it beside `input:` (e.g. a Drive link in local.yaml).
+  The input is then still listed as used, and an error names any such input with no link.
+- Disturbance sources read file by file: a source with `read_each_file: true`, or with a
+  `yearly` file, gets one target per file (`disturb_file_<source>_<file>`, picking it from
+  the download, and `disturb_read_<source>_<file>`, `read_disturbance_file()`) and one
+  quick sorting step (`disturb_features_<source>`, `sort_disturbance_features()`: lookups,
+  filter, shift, clip, rules and crosswalks). A reading target depends only on its own file
+  and how it is read (`layer`, `sql_where`, `organize_polygons`, `crs`), so changing a rule
+  or a crosswalk row, or adding a year, does not read the files again. Other sources are
+  read as before (`prep_disturbance_features()` is unchanged; no project reruns).
+- Yearly disturbance snapshots: a file with `yearly: {from, to, field}` is read once per
+  year, `{year}` in its `file` or `layer` replaced by the year, keeping only the features
+  whose `field` is that year (the first year: up to it) (`expand_yearly_files()`). Each
+  feature then comes from the first snapshot that shows it, before later disturbance hides
+  it (e.g. CHIP and CWS cumulative layers, where a road under a later cutblock drops out).
+  Features and summary record the file name as written.
+- Reading settings for those sources: `sql_where` (only matching features are read, by
+  GDAL) and `organize_polygons` (`skip` or `only_ccw`; GDAL's OGR_ORGANIZE_POLYGONS). For
+  layers dissolved into huge multipolygons (CWS), `skip` cut reading one area from about
+  160 s to 7 s, with the same features and area. A source's `subfolder` names the folder,
+  inside the download, that holds its files (e.g. a zip with one top folder).
+- Fix: `check_config()` accepts a disturbance source with `path` (or `from`) instead of
+  `url`, as the pipeline already did.
+
 - Fewer reruns: targets that read big files now depend only on the settings of the source
   they read, not on a whole settings block. Changing a matching rule (`check_from`,
   `within_years`, `years_after`, `alone`, `unburned_dnbr`) no longer re-reads CanLaD,

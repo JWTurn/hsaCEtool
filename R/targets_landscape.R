@@ -896,6 +896,11 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
       )
     ))
     from_merge <- merged && identical(src$from, 'yukon_merge')
+    # the files wanted from the download, in a subfolder of it if the source says so
+    dl_files <- unique(purrr::map_chr(src$files, 'file'))
+    if (!is.null(src$subfolder)) {
+      dl_files <- file.path(src$subfolder, dl_files)
+    }
     # a folder on this computer instead of a download (a url wins, as in get_source())
     local <- !from_merge && !nzchar(src$url %||% '') && nzchar(src$path %||% '')
     if (local) {
@@ -905,7 +910,7 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
           dl_nm,
           substitute(
             local_disturbance(PATH, FILES, cfg_paths),
-            list(PATH = src$path, FILES = purrr::map_chr(src$files, 'file'))
+            list(PATH = src$path, FILES = dl_files)
           ),
           format = 'file'
         ))
@@ -913,8 +918,82 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
     } else if (!from_merge) {
       out <- c(
         out,
-        list(download(dl_nm, src$url, purrr::map_chr(src$files, 'file'), nm, src$refresh))
+        list(download(dl_nm, src$url, dl_files, nm, src$refresh))
       )
+    }
+    # big or yearly sources: each file read by its own target, then sorted in a quick step
+    if (!from_merge && reads_each_file(src)) {
+      labs <- disturbance_file_labels(src$files)
+      reads <- character()
+      for (k in seq_along(src$files)) {
+        fs <- src$files[[k]]
+        file_nm <- paste0('disturb_file_', nm, '_', labs[k])
+        read_nm <- paste0('disturb_read_', nm, '_', labs[k])
+        how <- fs[intersect(c('file', 'layer', 'sql_where', 'organize_polygons'), names(fs))]
+        how$crs <- fs$crs %||% src$crs
+        out <- c(
+          out,
+          list(
+            tar_target_raw(
+              file_nm,
+              substitute(
+                pick_disturbance_file(DL, FILE),
+                list(DL = as.symbol(dl_nm), FILE = fs$file)
+              ),
+              format = 'file'
+            ),
+            tar_target_raw(
+              read_nm,
+              substitute(
+                read_disturbance_file(
+                  PICKED,
+                  HOW,
+                  template_margin,
+                  file.path(landscape_dir, 'disturbance', 'read', NM, FILE)
+                ),
+                list(
+                  PICKED = as.symbol(file_nm),
+                  HOW = how,
+                  NM = nm,
+                  FILE = paste0(labs[k], '.gpkg')
+                )
+              ),
+              format = 'file'
+            )
+          )
+        )
+        reads <- c(reads, read_nm)
+      }
+      # the settings that say where the files are, or how to read them, are left out, so
+      # changing them reruns only the steps above
+      sorting <- src[setdiff(
+        names(src),
+        c('url', 'path', 'refresh', 'subfolder', 'read_each_file')
+      )]
+      sorting$files <- purrr::map(sorting$files, function(f) {
+        f[setdiff(names(f), c('layer', 'sql_where', 'organize_polygons', 'crs'))]
+      })
+      sort_call <- substitute(
+        sort_disturbance_features(
+          READS,
+          SRC,
+          LOOKUPS,
+          cfg_project$crs,
+          file.path(landscape_dir, 'disturbance', FILE)
+        ),
+        list(
+          READS = as.call(c(quote(c), purrr::map(reads, as.symbol))),
+          SRC = sorting,
+          LOOKUPS = lookups,
+          FILE = paste0('features_', nm, '.gpkg')
+        )
+      )
+      if (length(clipped) > 0) {
+        sort_call$areas <- areas
+      }
+      out <- c(out, list(tar_target_raw(ft_nm, sort_call, format = 'file')))
+      features <- c(features, ft_nm)
+      next
     }
     prep <- substitute(
       prep_disturbance_features(

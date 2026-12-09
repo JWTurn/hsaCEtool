@@ -576,3 +576,179 @@ test_that('a file can be clipped to inside or outside an area', {
   expect_identical(cmd_a$areas, quote(list(left = disturb_area_left)))
   expect_null(cmd_b$areas)
 })
+
+test_that('yearly snapshots are read once each, every feature from its first snapshot', {
+  dir <- withr::local_tempdir()
+  g <- d_grid(dir)
+  line <- function(y) sf::st_linestring(rbind(c(5, y), c(235, y)))
+  snap <- function(yrs, ys) {
+    sf::st_sf(
+      Type = 'road',
+      Zone = 'A',
+      YEAR = yrs,
+      geometry = sf::st_sfc(purrr::map(ys, line), crs = 'EPSG:3154')
+    )
+  }
+  # cumulative snapshots: the 1990 road is hidden by later disturbance in 2003
+  snaps <- list(
+    s2001 = snap(c(1990L, 2001L), c(225, 195)),
+    s2002 = snap(c(1990L, 2001L, 2002L), c(225, 195, 165)),
+    s2003 = snap(c(2001L, 2002L), c(195, 165))
+  )
+  f <- file.path(dir, 'cumulative.gpkg')
+  for (nm in names(snaps)) {
+    sf::st_write(snaps[[nm]], f, layer = nm, append = nm != 's2001', quiet = TRUE)
+  }
+  for (y in 2001:2003) {
+    sf::st_write(snaps[[paste0('s', y)]], file.path(dir, sprintf('snap_%d.gpkg', y)), quiet = TRUE)
+  }
+  # read each entry on its own, then sort them, as the targets do
+  run <- function(src, files, out) {
+    src <- expand_yearly_files(list(sources = list(s = src)))$sources$s
+    labs <- disturbance_file_labels(src$files)
+    reads <- purrr::map2_chr(src$files, labs, function(fs, lab) {
+      read_disturbance_file(
+        pick_disturbance_file(files, fs$file),
+        fs,
+        g$margin,
+        file.path(dir, 'read', out, paste0(lab, '.gpkg'))
+      )
+    })
+    feats <- sort_disturbance_features(
+      reads,
+      src,
+      list(),
+      'EPSG:3154',
+      file.path(dir, 'out', paste0(out, '.gpkg'))
+    )
+    list(
+      x = sf::st_read(feats, layer = 'disturbance', quiet = TRUE),
+      labs = labs,
+      reads = reads,
+      feats = feats
+    )
+  }
+  yearly <- list(from = 2001, to = 2003, field = 'YEAR')
+
+  # one file, a layer per year
+  src <- list(
+    url = 'made-up',
+    files = list(list(
+      file = 'cumulative.gpkg',
+      layer = 's{year}',
+      year = 'YEAR',
+      category = 'road',
+      yearly = yearly
+    ))
+  )
+  ex <- expand_yearly_files(list(sources = list(s = src)))$sources$s$files
+  expect_length(ex, 3)
+  expect_equal(purrr::map_chr(ex, 'layer'), c('s2001', 's2002', 's2003'))
+  expect_equal(
+    purrr::map_chr(ex, 'sql_where'),
+    c('"YEAR" <= 2001', '"YEAR" = 2002', '"YEAR" = 2003')
+  )
+  expect_equal(disturbance_file_labels(ex), paste0('cumulative_', 2001:2003))
+  r <- run(src, f, 'one')
+  expect_equal(sort(r$x$year), c(1990L, 2001L, 2002L))
+  expect_equal(unique(r$x$file), 'cumulative.gpkg')
+  expect_equal(summarize_disturbance(r$feats)$features, 3L)
+
+  # a file per year; a shift (applied when sorting) moves them all
+  src$files[[1]]$file <- 'snap_{year}.gpkg'
+  src$files[[1]]$layer <- NULL
+  src$files[[1]]$shift <- list(dx = 0, dy = -30, where = list(Zone = 'A'))
+  r <- run(src, file.path(dir, sprintf('snap_%d.gpkg', 2001:2003)), 'per_year')
+  expect_equal(r$labs, paste0('snap_', 2001:2003))
+  expect_equal(sort(r$x$year), c(1990L, 2001L, 2002L))
+  expect_equal(unique(r$x$file), 'snap_{year}.gpkg')
+  expect_equal(sort(unique(sf::st_coordinates(r$x)[, 'Y'])), c(135, 165, 195))
+  # a year with nothing of its own still reads (an empty layer)
+  expect_equal(nrow(sf::st_read(r$reads[3], layer = 'features', quiet = TRUE)), 0)
+
+  # an existing sql_where is kept
+  src$files[[1]]$sql_where <- '"Type" = \'road\''
+  ex <- expand_yearly_files(list(sources = list(s = src)))$sources$s$files
+  expect_equal(ex[[2]]$sql_where, '("Type" = \'road\') AND "YEAR" = 2002')
+
+  # organize_polygons: same features, the setting restored afterwards
+  src$files[[1]]$sql_where <- NULL
+  src$files[[1]]$organize_polygons <- 'skip'
+  before <- Sys.getenv('OGR_ORGANIZE_POLYGONS', unset = NA)
+  r <- run(src, file.path(dir, sprintf('snap_%d.gpkg', 2001:2003)), 'skip')
+  expect_equal(sort(r$x$year), c(1990L, 2001L, 2002L))
+  expect_identical(Sys.getenv('OGR_ORGANIZE_POLYGONS', unset = NA), before)
+  src$files[[1]]$organize_polygons <- 'fast'
+  expect_error(
+    run(src, file.path(dir, sprintf('snap_%d.gpkg', 2001:2003)), 'bad'),
+    'organize_polygons must be'
+  )
+
+  # settings checked
+  bad <- function(...) {
+    s <- src
+    s$files[[1]]$yearly <- modifyList(yearly, list(...))
+    expand_yearly_files(list(sources = list(s = s)))
+  }
+  expect_error(bad(to = 1999), 'yearly needs years from and to')
+  expect_error(bad(field = NULL), 'yearly needs the field')
+  src$files[[1]]$file <- 'snap.gpkg'
+  expect_error(expand_yearly_files(list(sources = list(s = src))), 'needs \\{year\\}')
+  expect_error(pick_disturbance_file(f, 'other.gpkg'), 'other.gpkg was not downloaded')
+})
+
+test_that('a source read file by file: a target per file, and rules do not re-read', {
+  built <- data.table(build = 'disturb_dens', class = 'road', resolution = 90L)
+  src <- list(
+    path = 'chip',
+    subfolder = 'Deliver',
+    files = list(list(
+      file = 'snap_{year}.gpkg',
+      year = 'YEAR',
+      organize_polygons = 'skip',
+      rules = list(list(where = list(Type = 'road'), category = 'road')),
+      yearly = list(from = 2001, to = 2003, field = 'YEAR')
+    ))
+  )
+  tl <- function(src) {
+    dcfg <- expand_yearly_files(list(sources = list(chip = src)))
+    unlist(targets_disturbance(built, dcfg), recursive = TRUE)
+  }
+  t1 <- tl(src)
+  nms <- purrr::map_chr(t1, function(x) x$settings$name)
+  expect_true(all(
+    c(
+      'disturb_download_chip',
+      paste0('disturb_file_chip_snap_', 2001:2003),
+      paste0('disturb_read_chip_snap_', 2001:2003),
+      'disturb_features_chip'
+    ) %in%
+      nms
+  ))
+  cmd <- function(t, nm) {
+    deparse(t[[match(nm, purrr::map_chr(t, function(x) x$settings$name))]]$command$expr)
+  }
+  # files wanted are in the subfolder
+  expect_match(paste(cmd(t1, 'disturb_download_chip'), collapse = ''), 'Deliver/snap_2001.gpkg')
+  expect_match(paste(cmd(t1, 'disturb_features_chip'), collapse = ''), 'sort_disturbance_features')
+
+  # a changed rule changes only the sorting step; another year adds steps, the others stay
+  src2 <- src
+  src2$files[[1]]$rules[[1]]$category <- 'paved'
+  src2$files[[1]]$yearly$to <- 2004
+  t2 <- tl(src2)
+  for (y in 2001:2003) {
+    for (k in c('disturb_file_chip_snap_', 'disturb_read_chip_snap_')) {
+      expect_identical(cmd(t1, paste0(k, y)), cmd(t2, paste0(k, y)))
+    }
+  }
+  expect_false(identical(cmd(t1, 'disturb_features_chip'), cmd(t2, 'disturb_features_chip')))
+  expect_true('disturb_read_chip_snap_2004' %in% purrr::map_chr(t2, function(x) x$settings$name))
+
+  # a source without yearly files, and not asked to, is read as before
+  src3 <- list(path = 'chip', files = list(list(file = 'roads.shp', category = 'road')))
+  t3 <- tl(src3)
+  expect_match(paste(cmd(t3, 'disturb_features_chip'), collapse = ''), 'prep_disturbance_features')
+  src3$read_each_file <- TRUE
+  expect_true('disturb_read_chip_roads' %in% purrr::map_chr(tl(src3), function(x) x$settings$name))
+})

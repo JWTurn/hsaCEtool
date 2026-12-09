@@ -582,7 +582,16 @@ landscape:
                           # shift ({dx, dy} plus a where/match condition: matching
                           # features are moved, in the file's units) and clip ({area: <name>,
                           # keep: inside or outside, layer}: only the parts of features inside, or
-                          # outside, that area are used)
+                          # outside, that area are used); yearly ({from, to, field}: one
+                          # snapshot per year, {year} in file or layer, keeping each year's
+                          # features of that year; see expand_yearly_files())
+                          # Per source, optional: subfolder (folder inside the download that
+                          # holds the files) and read_each_file (true: one target per file, so a
+                          # rule change does not read the files again; on for yearly files).
+                          # Files of such sources can also set sql_where (an SQL condition, e.g.
+                          # '"YEAR" = 2010': only matching features are read) and
+                          # organize_polygons (skip or only_ccw: much faster for huge dissolved
+                          # multipolygons)
                           # Categories are your own names (e.g. paved, unpaved); category drop
                           # leaves features out
                           # Downloads are kept in paths: input_cache and not repeated; add

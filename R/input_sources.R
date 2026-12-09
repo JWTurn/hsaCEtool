@@ -32,7 +32,9 @@ input_file_cols <- c('url', 'path', 'target_file', 'archive')
 #'     \item{title}{a short title (e.g. "SCANFI land cover v3")}
 #'     \item{theme}{what kind of data it is, e.g. landcover, harvest, fire,
 #'       forest_age, elevation, disturbance, boundary, study_area or caribou}
-#'     \item{url, path, target_file, archive}{where the file is, as for any source}
+#'     \item{url, path, target_file, archive}{where the file is, as for any source; a
+#'       restricted input may leave url and path blank and have them given beside
+#'       `input:` in the settings of each computer (e.g. a Drive link in local.yaml)}
 #'     \item{access}{`public` (the url may be published) or `restricted` (the
 #'       file is shared with named people only: its url is never published)}
 #'     \item{provider, terms}{who provided the data and on what terms (e.g. a
@@ -86,7 +88,9 @@ read_inputs_table <- function(file) {
   }
   add(is.na(tab$name), 'no name')
   add(!is.na(tab$name) & duplicated(tab$name), 'name listed twice')
-  add(is.na(tab$url) & is.na(tab$path), 'give a url or a path')
+  # a restricted input's link may be kept out of the table, and given per computer beside
+  # `input:` (e.g. in local.yaml)
+  add(is.na(tab$url) & is.na(tab$path) & tab$access %in% 'public', 'give a url or a path')
   add(!is.na(tab$url) & !is.na(tab$path), 'give a url or a path, not both')
   add(!tab$access %in% c('public', 'restricted'), 'access must be public or restricted')
   if (length(problems)) {
@@ -133,6 +137,7 @@ merge_inputs_tables <- function(defaults, project = NULL) {
 apply_inputs_table <- function(cfg, tab) {
   used <- list()
   missing <- character()
+  nolink <- character()
   row_of <- function(nm, where) {
     i <- match(nm, tab$name)
     if (is.na(i)) {
@@ -159,12 +164,21 @@ apply_inputs_table <- function(cfg, tab) {
         next
       }
       if (nm == 'input') {
-        # settings given beside input: win
+        # settings given beside input: win; the input counts as used only if the table leaves
+        # its link to them (a restricted input's link in local.yaml)
         if (any(c('url', 'path') %in% nms)) {
+          i <- match(val, tab$name)
+          if (!is.na(i) && is.na(tab$url[i]) && is.na(tab$path[i])) {
+            used[[val]] <<- c(used[[val]], where)
+          }
           next
         }
         r <- row_of(val, where)
         if (is.null(r)) {
+          next
+        }
+        if (is.na(r$url) && is.na(r$path)) {
+          nolink <<- c(nolink, paste0(val, ' (', where, ')'))
           next
         }
         r <- r[!purrr::map_lgl(r, is.na) & !names(r) %in% nms]
@@ -190,6 +204,13 @@ apply_inputs_table <- function(cfg, tab) {
   skip <- c('location_sources', 'layers', 'seasons', 'inputs_table')
   for (nm in setdiff(names(cfg), skip)) {
     cfg[nm] <- list(expand(cfg[[nm]], nm))
+  }
+  if (length(nolink)) {
+    stop(
+      'These restricted inputs need their url or path beside input: (e.g. in local.yaml): ',
+      paste(unique(nolink), collapse = ', '),
+      call. = FALSE
+    )
   }
   if (length(missing)) {
     stop(
