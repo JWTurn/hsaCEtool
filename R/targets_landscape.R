@@ -507,12 +507,16 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
       out,
       list(
         tar_target(
+          cfg_events_canlad,
+          reading_settings(cfg$landscape$events$stand_replacing$canlad)
+        ),
+        tar_target(
           events_canlad_years,
-          seq(cfg_stand_replacing$canlad$first_year, cfg_stand_replacing$canlad$last_year)
+          seq(cfg_events_canlad$first_year, cfg_events_canlad$last_year)
         ),
         tar_target(
           events_canlad_file,
-          fill_year(cfg_stand_replacing$canlad$url, events_canlad_years),
+          fill_year(cfg_events_canlad$url, events_canlad_years),
           pattern = map(events_canlad_years),
           format = 'url',
           cue = web_cue
@@ -523,7 +527,7 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
             events_canlad_file,
             events_canlad_years,
             template_margin,
-            cfg_stand_replacing$canlad$code %||% 1L,
+            cfg_events_canlad$code %||% 1L,
             cfg_access$access,
             cfg_access$cache
           ),
@@ -537,14 +541,15 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
     out <- c(
       out,
       list(
+        tar_target(cfg_events_ntems, reading_settings(cfg$landscape$events$stand_replacing$ntems)),
         tar_target(
           events_ntems,
           ntems_fire_cells(
-            cfg_stand_replacing$ntems$url,
+            cfg_events_ntems$url,
             template_margin,
-            cfg_stand_replacing$ntems$target_file,
-            cfg_stand_replacing$ntems$first_year %||% 1985L,
-            cfg_stand_replacing$ntems$last_year %||% 2022L,
+            cfg_events_ntems$target_file,
+            cfg_events_ntems$first_year %||% 1985L,
+            cfg_events_ntems$last_year %||% 2022L,
             cfg_access$access,
             cfg_access$cache
           )
@@ -557,8 +562,12 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
       out,
       list(
         tar_target(
+          cfg_events_precanlad,
+          reading_settings(cfg$landscape$events$stand_replacing$precanlad)
+        ),
+        tar_target(
           events_precanlad_files,
-          c(cfg_stand_replacing$precanlad$type_url, cfg_stand_replacing$precanlad$year_url),
+          c(cfg_events_precanlad$type_url, cfg_events_precanlad$year_url),
           format = 'url',
           cue = web_cue
         ),
@@ -568,10 +577,10 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
             events_precanlad_files[1],
             events_precanlad_files[2],
             template_margin,
-            cfg_stand_replacing$precanlad$code %||% 2L,
+            cfg_events_precanlad$code %||% 2L,
             cfg_access$access,
             cfg_access$cache,
-            unknown_year = cfg_stand_replacing$precanlad$unknown_year
+            unknown_year = cfg_events_precanlad$unknown_year
           )
         )
       )
@@ -1284,11 +1293,11 @@ targets_fire <- function(
             template_margin,
             unburned = list(
               maps = fire_severity_maps,
-              dnbr = cfg_fire$unburned_dnbr,
+              dnbr = DNBR,
               first_year = SF
             )
           ),
-          list(SF = as.integer(severity_first))
+          list(DNBR = fcfg$unburned_dnbr, SF = as.integer(severity_first))
         ),
         pattern = quote(map(fire_groups)),
         iteration = 'list'
@@ -1390,36 +1399,43 @@ targets_forest_age <- function(built, acfg, web_cue = tar_cue(), releases = NULL
   }
   out <- list(
     tar_target_raw(
+      'cfg_forest_age_map',
+      substitute(cfg$landscape$forest_age[[S]], list(S = acfg$source))
+    ),
+    tar_target_raw(
       'forest_age_map_years',
       substitute(
-        age_maps_used(unlist(cfg_forest_age[[cfg_forest_age$source]]$years), FY, LY),
+        age_maps_used(unlist(cfg_forest_age_map$years), FY, LY),
         list(FY = year_bound(rows$first_year, 1), LY = year_bound(rows$last_year, 2))
       )
     ),
     tar_target(
       forest_age_map_file,
-      fill_year(cfg_forest_age[[cfg_forest_age$source]]$url, forest_age_map_years),
+      fill_year(cfg_forest_age_map$url, forest_age_map_years),
       pattern = map(forest_age_map_years),
       format = 'url',
       cue = web_cue
     ),
-    tar_target(
-      forest_age_maps,
-      prep_forest_age_map(
-        forest_age_map_file,
-        templates,
-        file.path(
-          landscape_dir,
-          'forest_age',
-          cfg_forest_age$source,
-          paste0('map_', forest_age_map_years, '.tif')
+    tar_target_raw(
+      'forest_age_maps',
+      substitute(
+        prep_forest_age_map(
+          forest_age_map_file,
+          templates,
+          file.path(
+            landscape_dir,
+            'forest_age',
+            SRC,
+            paste0('map_', forest_age_map_years, '.tif')
+          ),
+          cfg_forest_age_map$archive_file,
+          isTRUE(cfg_forest_age_map$zero_is_na),
+          cfg_access$access,
+          cfg_access$cache
         ),
-        cfg_forest_age[[cfg_forest_age$source]]$archive_file,
-        isTRUE(cfg_forest_age[[cfg_forest_age$source]]$zero_is_na),
-        cfg_access$access,
-        cfg_access$cache
+        list(SRC = acfg$source)
       ),
-      pattern = map(forest_age_map_file, forest_age_map_years),
+      pattern = quote(map(forest_age_map_file, forest_age_map_years)),
       format = 'file'
     ),
     tar_target_raw('forest_age_resets', resets),
@@ -1481,15 +1497,19 @@ targets_forest_age_vri <- function(rows, acfg, web_cue, releases) {
   if (!is.null(fb)) {
     out <- list(
       tar_target_raw(
+        'cfg_forest_age_map',
+        substitute(cfg$landscape$forest_age[[FB]], list(FB = fb))
+      ),
+      tar_target_raw(
         'forest_age_map_years',
         substitute(
-          age_maps_used(unlist(cfg_forest_age[[FB]]$years), FY, LY),
+          age_maps_used(unlist(cfg_forest_age_map$years), FY, LY),
           list(FB = fb, FY = year_bound(rows$first_year, 1), LY = year_bound(rows$last_year, 2))
         )
       ),
       tar_target_raw(
         'forest_age_map_file',
-        substitute(fill_year(cfg_forest_age[[FB]]$url, forest_age_map_years), list(FB = fb)),
+        quote(fill_year(cfg_forest_age_map$url, forest_age_map_years)),
         pattern = quote(map(forest_age_map_years)),
         format = 'url',
         cue = web_cue
@@ -1506,8 +1526,8 @@ targets_forest_age_vri <- function(rows, acfg, web_cue, releases) {
               FB,
               paste0('map_', forest_age_map_years, '.tif')
             ),
-            cfg_forest_age[[FB]]$archive_file,
-            isTRUE(cfg_forest_age[[FB]]$zero_is_na),
+            cfg_forest_age_map$archive_file,
+            isTRUE(cfg_forest_age_map$zero_is_na),
             cfg_access$access,
             cfg_access$cache
           ),
@@ -1611,13 +1631,16 @@ targets_fire_severity_maps <- function(needed, scfg, web_cue = tar_cue()) {
 #' @noRd
 targets_fire_no_outline <- function(web_cue = tar_cue()) {
   list(
+    tar_target(cfg_fire_canlad, reading_settings(cfg$landscape$fire$no_outline$canlad)),
+    tar_target(cfg_fire_ntems, reading_settings(cfg$landscape$fire$no_outline$ntems)),
+    tar_target(cfg_fire_no_outline_within, cfg$landscape$fire$no_outline$within_years %||% 1L),
     tar_target(
       fire_canlad_years,
-      seq(cfg_fire$no_outline$canlad$first_year, cfg_fire$no_outline$canlad$last_year)
+      seq(cfg_fire_canlad$first_year, cfg_fire_canlad$last_year)
     ),
     tar_target(
       fire_canlad_file,
-      fill_year(cfg_fire$no_outline$canlad$url, fire_canlad_years),
+      fill_year(cfg_fire_canlad$url, fire_canlad_years),
       pattern = map(fire_canlad_years),
       format = 'url',
       cue = web_cue
@@ -1628,7 +1651,7 @@ targets_fire_no_outline <- function(web_cue = tar_cue()) {
         fire_canlad_file,
         fire_canlad_years,
         template_margin,
-        cfg_fire$no_outline$canlad$code %||% 1L,
+        cfg_fire_canlad$code %||% 1L,
         cfg_access$access,
         cfg_access$cache
       ),
@@ -1638,11 +1661,11 @@ targets_fire_no_outline <- function(web_cue = tar_cue()) {
     tar_target(
       fire_ntems,
       ntems_fire_cells(
-        cfg_fire$no_outline$ntems$url,
+        cfg_fire_ntems$url,
         template_margin,
-        cfg_fire$no_outline$ntems$target_file,
-        cfg_fire$no_outline$ntems$first_year %||% 1985L,
-        cfg_fire$no_outline$ntems$last_year %||% 2022L,
+        cfg_fire_ntems$target_file,
+        cfg_fire_ntems$first_year %||% 1985L,
+        cfg_fire_ntems$last_year %||% 2022L,
         cfg_access$access,
         cfg_access$cache
       )
@@ -1654,7 +1677,7 @@ targets_fire_no_outline <- function(web_cue = tar_cue()) {
         data.table::rbindlist(fire_canlad_parts),
         fire_polygons,
         template_margin,
-        cfg_fire$no_outline$within_years %||% 1L
+        cfg_fire_no_outline_within
       )
     ),
     tar_target(
@@ -1731,6 +1754,16 @@ targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
     )
   }
   out
+}
+#' @title A source's settings without its matching rules
+#' @description Drops the settings that only say how records are matched (`within_years`,
+#'   `years_after`, `alone`), so a target reading the source does not rerun when they change.
+#' @param x named list. One source's settings (e.g. `landscape: fire: no_outline: ntems:`).
+#' @return named list.
+#' @keywords internal
+#' @noRd
+reading_settings <- function(x) {
+  x[setdiff(names(x), c('within_years', 'years_after', 'alone'))]
 }
 #' @title A target tracking one source raster, given by path or url
 #' @description A local `path` is tracked as a file (format "file"); otherwise

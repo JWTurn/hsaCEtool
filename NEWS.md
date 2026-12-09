@@ -1,5 +1,16 @@
 # hsaCEtool 0.0.0.9000
 
+- Fewer reruns: targets that read big files now depend only on the settings of the source
+  they read, not on a whole settings block. Changing a matching rule (`check_from`,
+  `within_years`, `years_after`, `alone`, `unburned_dnbr`) no longer re-reads CanLaD,
+  NTEMS or Pre-CanLaD (`events_*`, `fire_canlad_*`, `fire_ntems`) or redoes the fire
+  outline cells (`fire_history_parts`); changing a `forest_age:` setting other than the
+  age maps' own no longer remakes `forest_age_maps`. New targets `cfg_events_canlad`,
+  `cfg_events_ntems`, `cfg_events_precanlad`, `cfg_fire_canlad`, `cfg_fire_ntems`,
+  `cfg_fire_no_outline_within` and `cfg_forest_age_map`. Projects that update rerun these
+  reading targets once (their commands changed); their results are the same, so nothing
+  after them reruns.
+
 - Stand-replacing fires for species and forest age: `landscape: events: stand_replacing:`
   puts in the event table (`disturb_events`) only the outline fires a satellite record
   sees (`stand_replacing_fires()`, targets `events_fire*`): before `check_from` (1950) every
