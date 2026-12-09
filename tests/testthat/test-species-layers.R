@@ -429,6 +429,7 @@ test_that('targets_forest_age with source vri: fallback maps, yearly files, laye
   expect_equal(
     nm(t),
     c(
+      'cfg_forest_age_map',
       'forest_age_map_years',
       'forest_age_map_file',
       'forest_age_maps',
@@ -437,10 +438,11 @@ test_that('targets_forest_age with source vri: fallback maps, yearly files, laye
       'layer_files_age_90'
     )
   )
-  cmd <- paste(deparse(t[[5]]$command$expr), collapse = '')
+  cmd <- paste(deparse(t[[6]]$command$expr), collapse = '')
   expect_match(cmd, 'list(vri_grid_2016, vri_grid_2025)', fixed = TRUE)
   expect_match(cmd, 'fallback_maps = forest_age_maps', fixed = TRUE)
-  expect_match(paste(deparse(t[[3]]$command$expr), collapse = ''), '"scanfi"', fixed = TRUE)
+  expect_match(paste(deparse(t[[1]]$command$expr), collapse = ''), '"scanfi"', fixed = TRUE)
+  expect_match(paste(deparse(t[[4]]$command$expr), collapse = ''), '"scanfi"', fixed = TRUE)
   # no fallback: no map targets
   t2 <- targets_forest_age(rows, list(source = 'vri'), releases = rel)
   expect_equal(nm(t2), c('forest_age_years', 'forest_age_files', 'layer_files_age_90'))
