@@ -136,3 +136,26 @@ test_that('an inputs table with problems is reported row by row', {
   write_inputs(dir, c('name,url,access,citation', 'a,https://example.org/a,public,canlad_v1'))
   expect_equal(read_inputs_table(file.path(dir, 'inputs_TEST.csv'))$citation, 'canlad_v1')
 })
+
+test_that('a restricted input can have its link given beside input: on each computer', {
+  dir <- withr::local_tempdir()
+  write_inputs(dir, c('name,url,access,notes', 'cws,,restricted,link in local.yaml'))
+  tab <- read_inputs_table(file.path(dir, 'inputs_TEST.csv'))
+  cfg <- list(
+    landscape = list(
+      disturbance = list(
+        sources = list(
+          cws = list(input = 'cws', url = 'https://example.org/private', files = list())
+        )
+      )
+    )
+  )
+  out <- apply_inputs_table(cfg, tab)
+  expect_equal(out$landscape$disturbance$sources$cws$url, 'https://example.org/private')
+  expect_equal(out$inputs_table$used_in, 'landscape/disturbance/sources/cws')
+  cfg$landscape$disturbance$sources$cws$url <- NULL
+  expect_error(apply_inputs_table(cfg, tab), 'need their url or path beside input: .*cws')
+  # a public input still needs its url or path in the table
+  write_inputs(dir, c('name,url,access', 'x,,public'))
+  expect_error(read_inputs_table(file.path(dir, 'inputs_TEST.csv')), 'give a url or a path')
+})

@@ -23,7 +23,9 @@ input manifest}
 \item{title}{a short title (e.g. "SCANFI land cover v3")}
 \item{theme}{what kind of data it is, e.g. landcover, harvest, fire,
 forest_age, elevation, disturbance, boundary, study_area or caribou}
-\item{url, path, target_file, archive}{where the file is, as for any source}
+\item{url, path, target_file, archive}{where the file is, as for any source; a
+restricted input may leave url and path blank and have them given beside
+\verb{input:} in the settings of each computer (e.g. a Drive link in local.yaml)}
 \item{access}{\code{public} (the url may be published) or \code{restricted} (the
 file is shared with named people only: its url is never published)}
 \item{provider, terms}{who provided the data and on what terms (e.g. a

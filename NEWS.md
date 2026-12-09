@@ -1,5 +1,8 @@
 # hsaCEtool 0.0.0.9000
 
+- Inputs table: a restricted input may leave `url` and `path` blank, so its link stays out of
+  tracked files; each computer gives it beside `input:` (e.g. a Drive link in local.yaml).
+  The input is then still listed as used, and an error names any such input with no link.
 - Disturbance sources read file by file: a source with `read_each_file: true`, or with a
   `yearly` file, gets one target per file (`disturb_file_<source>_<file>`, picking it from
   the download, and `disturb_read_<source>_<file>`, `read_disturbance_file()`) and one
