@@ -92,6 +92,7 @@ read_config <- function(
   }
   if (length(cfg$landscape$disturbance$sources)) {
     cfg$landscape$disturbance <- apply_disturbance_crosswalks(cfg$landscape$disturbance, config_dir)
+    cfg$landscape$disturbance <- expand_yearly_files(cfg$landscape$disturbance)
   }
   if (file.exists(override_file)) {
     override <- source(override_file, local = new.env())$value
@@ -621,8 +622,8 @@ check_config <- function(cfg) {
       cats <- character()
       for (nm in names(dcfg$sources)) {
         src <- dcfg$sources[[nm]]
-        if (!nzchar(src$url %||% '')) {
-          add('landscape: disturbance: sources: ', nm, ' needs a url')
+        if (!nzchar(src$url %||% '') && !nzchar(src$path %||% '') && is.null(src$from)) {
+          add('landscape: disturbance: sources: ', nm, ' needs a url or path')
         }
         for (f in src$files) {
           if (is.null(f$file)) {
