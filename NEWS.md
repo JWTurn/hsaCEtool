@@ -1,5 +1,9 @@
 # hsaCEtool 0.0.0.9000
 
+- Fix: `reading_settings()` is exported. Target commands call it when they run, so as an
+  internal function the pipeline stopped with "could not find function". A new test fails
+  whenever a target command calls an internal function.
+
 - Inputs table: a restricted input may leave `url` and `path` blank, so its link stays out of
   tracked files; each computer gives it beside `input:` (e.g. a Drive link in local.yaml).
   The input is then still listed as used, and an error names any such input with no link.
