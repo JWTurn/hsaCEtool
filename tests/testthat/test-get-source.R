@@ -21,3 +21,19 @@ test_that('readers given as text become functions, or calls for prepInputs', {
   }
   expect_equal(nrow(read(prep_reader('data.table::fread'))), 3)
 })
+
+test_that('prepInputs runs with reproducible caching on, so archives over 2 GB can be read', {
+  # reproducible finds 7z / unrar for large archives through Cache(); with
+  # useCache = FALSE that returned the function, not the path
+  withr::local_options(reproducible.useCache = FALSE)
+  local_mocked_bindings(
+    prepInputs = function(...) {
+      list(use = getOption('reproducible.useCache'), path = getOption('reproducible.cachePath'))
+    },
+    .package = 'reproducible'
+  )
+  got <- prep_inputs(url = 'https://example.org/x.zip')
+  expect_true(got$use)
+  expect_true(startsWith(got$path, tempdir()))
+  expect_false(getOption('reproducible.useCache'))
+})
