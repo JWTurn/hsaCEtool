@@ -40,6 +40,7 @@ Imports:
     yaml
 Suggests:
     bcdata,
+    centerline,
     crew,
     forestInputs,
     keyring,

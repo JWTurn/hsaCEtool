@@ -1071,6 +1071,31 @@ lines and one polygons GeoPackage, for maps of results (target
 columns. `upload_combined_disturbance()` (run by hand) replaces the files of
 the same name in `upload_folder`.
 
+`road_builder:` builds one category (usually roads) from lines drawn on the
+road's centre (e.g. B.C. Integrated Roads), dated by road strips from yearly
+snapshots that draw roads as polygons (e.g. CHIP, CWS) (target
+`disturb_road_builder`, [build_roads()], `landscape/disturbance/road_builder.gpkg`):
+
+- `lines`: the source whose features of that category are the lines;
+  `strips`: the sources whose features of that category give the years.
+- Each line is cut into pieces of about `piece_m` (default 50 m); each piece
+  takes the most common strip year within `match_m` (default 100 m) on the 30 m
+  grid, ties the earliest, so a road extended over the years can take
+  different years along its length.
+- A piece with no strip nearby is kept only if its line meets one of the
+  `unmatched_keep` conditions (`where` and/or `match`, as in a rule, and `how`,
+  the name recorded on the piece), with the line's own year (from the source's
+  `year:` fields; none = every year). Fields used in the conditions must be in
+  the source's `keep:`.
+- Strip cells farther than `match_m` from every line, in pieces of at least
+  `min_strip_cells` cells (default 10), are thinned to centrelines (the
+  `centerline` package, tile by tile of `tile_m`, default 50 km), with the
+  strip's year.
+- That category's layers then use the built roads, plus that category's
+  features from sources not named in `lines` or `strips`; other categories
+  use every source as before. The GeoPackage's "summary" layer gives the
+  length built each way (`how`: strip_year, a condition's name, strip_only).
+
 Each download is kept in `paths: input_cache` and is not downloaded again
 (`prepInputs()` does not check the web for a newer version). To pick up an
 update (e.g. a new GeoYukon release), add `refresh: true` to that source or

@@ -1,5 +1,12 @@
 # hsaCEtool 0.0.0.9000
 
+- Road builder (`landscape: disturbance: road_builder:`, `build_roads()`): roads from
+  lines drawn on the road's centre, cut into short pieces, each dated by the most common
+  year of the road strips (yearly snapshots drawn as polygons) within `match_m`; lines with
+  no strip kept only where a condition shows they were built (with their own year); strips
+  with no line thinned to centrelines (needs the `centerline` package). The category's
+  layers use the built roads instead of the lines' and strips' features. Off by default:
+  no change for other projects. `disturbance_cells()` gives the same cells as before.
 - Fix: `prep_forest_age_map()` and `prep_fire_severity_map()` name the map's layer after
   the output file. It was named after a temporary file, so every rerun wrote a different
   file from the same map, and everything built from it (stand age, fire layers) was rebuilt.
