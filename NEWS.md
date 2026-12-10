@@ -1,5 +1,11 @@
 # hsaCEtool 0.0.0.9000
 
+- Fix: `prep_forest_age_map()` and `prep_fire_severity_map()` name the map's layer after
+  the output file. It was named after a temporary file, so every rerun wrote a different
+  file from the same map, and everything built from it (stand age, fire layers) was rebuilt.
+  The next time a project remakes those maps, the layers built from them are rebuilt once
+  more; after that, remaking a map no longer rebuilds them.
+
 - Fix: `reading_settings()` is exported. Target commands call it when they run, so as an
   internal function the pipeline stopped with "could not find function". A new test fails
   whenever a target command calls an internal function.

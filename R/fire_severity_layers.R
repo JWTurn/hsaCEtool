@@ -31,8 +31,11 @@ prep_fire_severity_map <- function(
   reproducible::checkPath(dirname(out), create = TRUE)
   warped <- warp_resample(raster_source(sourceFile, access, cache), templates[1], method = 'near')
   on.exit(unlink(warped), add = TRUE)
+  r <- terra::rast(warped)
+  ## named after the output, not the temporary file, so the same map gives the same file
+  names(r) <- tools::file_path_sans_ext(basename(out))
   terra::writeRaster(
-    terra::mask(terra::rast(warped), terra::rast(templates[1])),
+    terra::mask(r, terra::rast(templates[1])),
     out,
     datatype = 'INT2S',
     gdal = c('COMPRESS=DEFLATE', 'TILED=YES', 'BIGTIFF=IF_SAFER'),

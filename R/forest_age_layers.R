@@ -35,6 +35,8 @@ prep_forest_age_map <- function(
   if (isTRUE(zero_is_na)) {
     r <- terra::subst(r, 0, NA)
   }
+  ## named after the output, not the temporary file, so the same map gives the same file
+  names(r) <- tools::file_path_sans_ext(basename(out))
   terra::writeRaster(
     terra::mask(r, terra::rast(templates[1])),
     out,
