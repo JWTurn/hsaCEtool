@@ -1837,10 +1837,10 @@ targets_fire_severity <- function(built, scfg, web_cue = tar_cue()) {
 #' @title A source's settings without its matching rules
 #' @description Drops the settings that only say how records are matched (`within_years`,
 #'   `years_after`, `alone`), so a target reading the source does not rerun when they change.
+#'   Exported because target commands call it when they run.
 #' @param x named list. One source's settings (e.g. `landscape: fire: no_outline: ntems:`).
 #' @return named list.
-#' @keywords internal
-#' @noRd
+#' @export
 reading_settings <- function(x) {
   x[setdiff(names(x), c('within_years', 'years_after', 'alone'))]
 }
