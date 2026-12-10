@@ -693,23 +693,51 @@ feature_year <- function(d, fields, file = '') {
 #' @export
 disturbance_cells <- function(features, category, template) {
   empty <- data.table::data.table(cell = numeric(), year = integer())
+  ras <- tempfile(fileext = '.tif')
+  on.exit(unlink(ras), add = TRUE)
+  r <- terra::rast(burn_category_years(features, category, template, ras))
+  cells <- terra::cells(r)
+  if (length(cells) == 0) {
+    return(empty)
+  }
+  burn <- terra::extract(r, cells)[[1]]
+  data.table::data.table(cell = as.numeric(cells), year = as.integer(ifelse(burn == 1, 0L, burn)))
+}
+
+#' @title Burn a category's features onto a grid, with the earliest year per cell
+#' @description As [disturbance_cells()], but writes the raster: value the
+#'   earliest year of the features touching the cell, 1 where none of them has
+#'   a year, nodata (0) where there is none.
+#' @inheritParams disturbance_cells
+#' @param ras character. Raster file to write.
+#' @return `ras`.
+#' @keywords internal
+#' @noRd
+burn_category_years <- function(features, category, template, ras) {
   q <- sprintf("SELECT * FROM disturbance WHERE category = '%s'", gsub("'", "''", category))
   # only the year is needed (sources can keep different extra columns)
   x <- purrr::reduce(
     purrr::map(features, function(f) sf::st_read(f, query = q, quiet = TRUE)[, 'year']),
     rbind
   )
-  if (nrow(x) == 0) {
-    return(empty)
+  tr <- terra::rast(template)
+  if (is.null(x) || nrow(x) == 0) {
+    terra::writeRaster(
+      terra::init(terra::rast(tr), 0),
+      ras,
+      datatype = 'INT2U',
+      NAflag = 0,
+      gdal = c('COMPRESS=DEFLATE', 'TILED=YES'),
+      overwrite = TRUE
+    )
+    return(ras)
   }
   # burn the year (1 = no year), earliest last so that it is the one kept
   x$burn <- ifelse(is.na(x$year), 1L, x$year)
   x <- x[order(-x$burn), 'burn']
   vec <- tempfile(fileext = '.gpkg')
-  ras <- tempfile(fileext = '.tif')
-  on.exit(unlink(c(vec, ras)), add = TRUE)
+  on.exit(unlink(vec), add = TRUE)
   sf::st_write(x, vec, layer = 'f', quiet = TRUE)
-  tr <- terra::rast(template)
   e <- as.vector(terra::ext(tr))
   # gdal_rasterize streams to disk, so very large grids are fine
   sf::gdal_utils(
@@ -741,13 +769,7 @@ disturbance_cells <- function(features, category, template) {
       'TILED=YES'
     )
   )
-  r <- terra::rast(ras)
-  cells <- terra::cells(r)
-  if (length(cells) == 0) {
-    return(empty)
-  }
-  burn <- terra::extract(r, cells)[[1]]
-  data.table::data.table(cell = as.numeric(cells), year = as.integer(ifelse(burn == 1, 0L, burn)))
+  ras
 }
 
 #' @title Years in which a category's features change

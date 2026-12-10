@@ -1020,6 +1020,54 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
     features <- c(features, ft_nm)
   }
   all_features <- as.call(c(quote(c), purrr::map(features, as.symbol)))
+  # roads from lines dated by strips (road_builder:): its category's layers use the built
+  # roads in place of the lines' and strips' features of that category
+  rb <- dcfg$road_builder
+  rb_features <- NULL
+  if (!is.null(rb)) {
+    used <- c(rb$lines, unlist(rb$strips))
+    unknown <- setdiff(used, names(dcfg$sources))
+    if (length(rb$lines) != 1 || length(unknown) > 0) {
+      stop(
+        'road_builder: lines must name one disturbance source, and strips sources; ',
+        'not sources: ',
+        paste(unknown, collapse = ', '),
+        call. = FALSE
+      )
+    }
+    out <- c(
+      out,
+      list(tar_target_raw(
+        'disturb_road_builder',
+        substitute(
+          {
+            disturb_uncovered
+            build_roads(
+              LINES,
+              STRIPS,
+              template_margin,
+              RB,
+              file.path(landscape_dir, 'disturbance', 'road_builder.gpkg')
+            )
+          },
+          list(
+            LINES = as.symbol(paste0('disturb_features_', rb$lines)),
+            STRIPS = as.call(c(
+              quote(c),
+              purrr::map(paste0('disturb_features_', unlist(rb$strips)), as.symbol)
+            )),
+            RB = rb[setdiff(names(rb), c('lines', 'strips'))]
+          )
+        ),
+        format = 'file'
+      ))
+    )
+    rb_features <- as.call(c(
+      quote(c),
+      quote(disturb_road_builder),
+      purrr::map(setdiff(features, paste0('disturb_features_', used)), as.symbol)
+    ))
+  }
   out <- c(
     out,
     list(
@@ -1153,7 +1201,14 @@ targets_disturbance <- function(built, dcfg, config_dir = 'config') {
               disturb_uncovered
               disturbance_cells(FEATURES, CL, template_margin)
             },
-            list(FEATURES = all_features, CL = cl)
+            list(
+              FEATURES = if (!is.null(rb) && cl == (rb$category %||% 'road')) {
+                rb_features
+              } else {
+                all_features
+              },
+              CL = cl
+            )
           )
         ),
         tar_target_raw(

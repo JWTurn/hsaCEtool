@@ -598,6 +598,11 @@ landscape:
                           # refresh: true to a source or lookup to download it again every run
                           # A source with from: yukon_merge reads the merged Yukon files instead
                           # of its url (when yukon_merge: build: true)
+    road_builder: null    # one category (e.g. road) from lines dated by strips (see config/README.md):
+                          # category (default road), lines (a source), strips (sources),
+                          # piece_m (50), match_m (100), unmatched_keep (conditions with where/match
+                          # and how: lines with no strip kept only if one matches), min_strip_cells
+                          # (10), tile_m (50000), keep (skeleton simplification, 1 = none)
     yukon_merge: null     # merge GeoYukon with Yukon work packages, with years (see config/NMC.yaml
                           # and R/yukon_disturbance.R): build (true/false), inputs (geoyukon_lines,
                           # geoyukon_polys, extent, work_packages, mines, reclass: each url and file),
