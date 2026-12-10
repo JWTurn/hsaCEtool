@@ -590,3 +590,21 @@ test_that('targets_fire: no_outline adds the CanLaD, NTEMS and matching targets'
   ))
   expect_equal(sum(t == 'fire_history'), 1)
 })
+
+test_that('forest age and fire severity maps: the same map gives the same file', {
+  # a layer named after the temporary warped file made every rerun a new file, so
+  # everything built from the map was rebuilt too
+  dir <- withr::local_tempdir()
+  tf <- small_templates(dir)
+  src <- terra::rast(terra::ext(terra::rast(tf[1])), resolution = 30, crs = 'EPSG:3154')
+  terra::values(src) <- seq_len(terra::ncell(src)) %% 120
+  f <- file.path(dir, 'src.tif')
+  terra::writeRaster(src, f, datatype = 'INT2S')
+  for (fun in list(prep_forest_age_map, prep_fire_severity_map)) {
+    out <- file.path(dir, 'map_2015.tif')
+    h1 <- unname(tools::md5sum(fun(f, tf, out)))
+    h2 <- unname(tools::md5sum(fun(f, tf, out)))
+    expect_identical(h1, h2)
+    expect_identical(names(terra::rast(out)), 'map_2015')
+  }
+})
