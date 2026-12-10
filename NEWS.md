@@ -1,5 +1,12 @@
 # hsaCEtool 0.0.0.9000
 
+- Fix: downloads read archives over 2 GB (e.g. a 12.5 GB zip). reproducible opens those
+  with a system program (`7z` or `unrar`, which must be installed), but with
+  `reproducible.useCache = FALSE` (set for the pipeline) it could not find the program
+  ("cannot coerce type 'closure'", reproducible issue #713). `prepInputs()` now runs with
+  reproducible's caching on, in a temporary folder, while it downloads; nothing is kept
+  between R sessions, and other projects need no change.
+
 - Road builder (`landscape: disturbance: road_builder:`, `build_roads()`): roads from
   lines drawn on the road's centre, cut into short pieces, each dated by the most common
   year of the road strips (yearly snapshots drawn as polygons) within `match_m`; lines with

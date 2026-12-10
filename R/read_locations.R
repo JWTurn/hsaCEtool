@@ -56,7 +56,7 @@ download_locations <- function(src, loc_cfg, crs, paths) {
       )
   )
   reproducible::checkPath(paths$inputs, create = TRUE)
-  get <- if (isTRUE(src$refresh)) prep_inputs_fresh else reproducible::prepInputs
+  get <- if (isTRUE(src$refresh)) prep_inputs_fresh else prep_inputs
   obj <- get(
     url = src$url,
     targetFile = src$target_file,

@@ -24,7 +24,7 @@
 download_disturbance <- function(url, files, dir, refresh = FALSE) {
   reproducible::checkPath(dir, create = TRUE)
   folder <- grepl('drive.google.com/drive/folders', url, fixed = TRUE)
-  get <- if (isTRUE(refresh)) prep_inputs_fresh else reproducible::prepInputs
+  get <- if (isTRUE(refresh)) prep_inputs_fresh else prep_inputs
   get(url = url, destinationPath = dir, fun = NA, targetFile = if (folder) NULL else files[1])
   paths <- file.path(dir, files)
   missing <- !file.exists(paths)

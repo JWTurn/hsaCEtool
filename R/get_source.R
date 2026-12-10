@@ -42,7 +42,7 @@ get_source <- function(src, paths) {
           stop('Set fun for ', src$target_file, call. = FALSE)
         )
     )
-    get <- if (isTRUE(src$refresh)) prep_inputs_fresh else reproducible::prepInputs
+    get <- if (isTRUE(src$refresh)) prep_inputs_fresh else prep_inputs
     get(
       url = src$url,
       targetFile = src$target_file,
@@ -111,6 +111,30 @@ prep_reader <- function(fun) {
   if (is.character(fun)) str2lang(paste0(fun, '(targetFile)')) else fun
 }
 
+#' @title prepInputs, working for archives over 2 GB
+#' @description [reproducible::prepInputs()] with reproducible's caching
+#'   turned on, its cache in a temporary folder, while it runs. Archives over
+#'   2 GB are opened with a system program (7z or unrar), whose path
+#'   reproducible looks up through [reproducible::Cache()]; with
+#'   `reproducible.useCache = FALSE` (set for the pipeline, see
+#'   [ce_session_setup()]) that lookup returns the function instead of the path,
+#'   and the archive cannot be read ("cannot coerce type 'closure' to vector of
+#'   type 'character'"). The cache is only reproducible's own, gone at the end
+#'   of the R session; targets still keeps the results.
+#' @param ... Passed to [reproducible::prepInputs()].
+#' @return What prepInputs returns.
+#' @keywords internal
+#' @noRd
+prep_inputs <- function(...) {
+  withr::with_options(
+    list(
+      reproducible.useCache = TRUE,
+      reproducible.cachePath = file.path(tempdir(), 'reproducible_cache')
+    ),
+    reproducible::prepInputs(...)
+  )
+}
+
 #' @title Download afresh with prepInputs, replacing the kept copy
 #' @description [reproducible::prepInputs()] does not download a file it
 #'   already has, and does not check the web for a newer version. This
@@ -132,7 +156,7 @@ prep_inputs_fresh <- function(destinationPath, ...) {
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
   out <- withr::with_options(
     list(reproducible.inputPaths = NULL),
-    reproducible::prepInputs(..., destinationPath = tmp)
+    prep_inputs(..., destinationPath = tmp)
   )
   got <- setdiff(list.files(tmp), 'CHECKSUMS.txt')
   file.copy(file.path(tmp, got), destinationPath, overwrite = TRUE)
