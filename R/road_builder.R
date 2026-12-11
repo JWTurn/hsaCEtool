@@ -20,7 +20,8 @@
 #'      (pieces of at least `min_strip_cells` cells) and thinned to
 #'      centrelines ([centerline::cnt_skeleton()]), with the strip's year,
 #'      tile by tile (`tile_m`). With `prune_m`, dead-end branches shorter
-#'      than it are trimmed (see `prune_spurs()`); with `dissolve_years: true`, the
+#'      than it are trimmed (see `prune_spurs()`); with `min_line_m`, connected
+#'      centrelines shorter than it are dropped; with `dissolve_years: true`, the
 #'      strips of all years are thinned as one and the centreline is dated
 #'      piece by piece as in step 2.
 #'   The result is one GeoPackage like a source's features, which the
@@ -36,7 +37,7 @@
 #'   `tile_m`, `keep` (the skeleton's simplification, see
 #'   [centerline::cnt_skeleton()]), `mask_categories` (categories of the
 #'   lines that mask strips; default the category), `prune_m` (0 = no
-#'   pruning), `dissolve_years` (default false).
+#'   pruning), `min_line_m` (0 = keep all), `dissolve_years` (default false).
 #' @param out character. GeoPackage to write.
 #' @return `out`, with layers "disturbance" (category, subtype and `how`:
 #'   strip_year, the name of an unmatched_keep condition, or strip_only;
@@ -225,6 +226,7 @@ strip_centrelines <- function(strip_r, ln, rb, category) {
   simplify <- as.numeric(rb$keep %||% 1)
   piece_m <- as.numeric(rb$piece_m %||% 50)
   prune_m <- as.numeric(rb$prune_m %||% 0)
+  min_line_m <- as.numeric(rb$min_line_m %||% 0)
   dissolve <- isTRUE(rb$dissolve_years)
   cell_area <- prod(terra::res(strip_r))
   e <- as.vector(terra::ext(strip_r))
@@ -258,9 +260,15 @@ strip_centrelines <- function(strip_r, ln, rb, category) {
       }
       # one skeleton per polygon, keeping its columns
       s <- centerline::cnt_skeleton(sf::st_as_sf(p), keep = simplify)
-      if (prune_m > 0 && nrow(s) > 0) {
+      if ((prune_m > 0 || min_line_m > 0) && nrow(s) > 0) {
         s <- purrr::map(unique(s$burn), function(b) {
-          g <- prune_spurs(sf::st_geometry(s)[s$burn == b], prune_m)
+          g <- sf::st_geometry(s)[s$burn == b]
+          if (prune_m > 0) {
+            g <- prune_spurs(g, prune_m)
+          }
+          if (min_line_m > 0) {
+            g <- drop_short_lines(g, min_line_m)
+          }
           if (length(g) == 0) NULL else sf::st_sf(burn = b, geometry = g)
         })
         s <- Filter(Negate(is.null), s)
@@ -356,6 +364,26 @@ prune_spurs <- function(g, prune_m) {
       return(g)
     }
   }
+}
+
+#' @title Drop connected lines shorter than a length
+#' @description Lines that touch form one connected line (e.g. a road and its
+#'   branches); those whose total length is under `min_m` are dropped. Lines
+#'   cut at a tile's edge are measured within the tile only.
+#' @param g sfc of lines.
+#' @param min_m numeric. Shortest connected line kept (m).
+#' @return sfc, the lines kept.
+#' @keywords internal
+#' @noRd
+drop_short_lines <- function(g, min_m) {
+  if (length(g) == 0) {
+    return(g)
+  }
+  comp <- sf::st_cast(sf::st_union(sf::st_buffer(g, 0.01, nQuadSegs = 1)), 'POLYGON')
+  id <- purrr::map_int(sf::st_intersects(g, comp), 1L)
+  d <- data.table::data.table(id = id, len = as.numeric(sf::st_length(g)))
+  d[, total := sum(len), by = id]
+  g[d$total >= min_m]
 }
 
 #' @title Length of the built roads by how they were made

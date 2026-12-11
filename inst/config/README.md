@@ -1101,6 +1101,10 @@ snapshots that draw roads as polygons (e.g. CHIP, CWS) (target
     until none is left; where every branch at a junction is short, the
     longest are kept so the junction still joins two lines. A line with two
     dead ends shorter than `prune_m` is dropped. Default 0 (no pruning).
+  - `min_line_m`: after pruning, connected centrelines (a line and its
+    branches) shorter than this (m) are dropped, e.g. scraps of strips left
+    just outside `match_m` of a line. Default 0 (keep all). Measured within a
+    tile, and per year unless `dissolve_years: true`.
   - `dissolve_years: true`: the strips of all years are thinned as one, so a
     strip with several years gives one centreline; it is then cut into
     pieces of about `piece_m`, each dated like the lines' pieces (most common

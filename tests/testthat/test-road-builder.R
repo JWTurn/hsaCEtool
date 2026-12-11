@@ -226,4 +226,23 @@ test_that('roads: strips over lines of mask_categories, pruning and one skeleton
   expect_true(all(d$year[ymid < 850] == 1990))
   expect_true(all(d$year[ymid > 1150] == 2005))
   expect_gt(sum(as.numeric(sf::st_length(d))), 1300)
+  # min_line_m: the strip is shorter than 2 km, so nothing is added
+  rb$min_line_m <- 2000
+  expect_equal(nrow(only(rb, "e.gpkg")), 0L)
+})
+
+test_that('roads: connected lines shorter than min_line_m are dropped', {
+  ln <- function(...) sf::st_linestring(rbind(...))
+  g <- sf::st_sfc(
+    # a 200 m line with a 150 m branch: 350 m connected
+    ln(c(0, 0), c(200, 0)),
+    ln(c(100, 0), c(100, 150)),
+    # a 250 m line on its own
+    ln(c(0, 500), c(250, 500)),
+    crs = 3005
+  )
+  k <- drop_short_lines(g, 300)
+  expect_length(k, 2L)
+  expect_equal(sum(as.numeric(sf::st_length(k))), 350)
+  expect_length(drop_short_lines(g[0], 300), 0L)
 })

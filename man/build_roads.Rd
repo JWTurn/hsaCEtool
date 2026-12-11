@@ -20,7 +20,7 @@ build_roads(lines, strips, template, rb, out)
 \code{tile_m}, \code{keep} (the skeleton's simplification, see
 \code{\link[centerline:cnt_skeleton]{centerline::cnt_skeleton()}}), \code{mask_categories} (categories of the
 lines that mask strips; default the category), \code{prune_m} (0 = no
-pruning), \code{dissolve_years} (default false).}
+pruning), \code{min_line_m} (0 = keep all), \code{dissolve_years} (default false).}
 
 \item{out}{character. GeoPackage to write.}
 }
@@ -46,7 +46,8 @@ in \code{how}), with the line's own year (none: every year);
 (pieces of at least \code{min_strip_cells} cells) and thinned to
 centrelines (\code{\link[centerline:cnt_skeleton]{centerline::cnt_skeleton()}}), with the strip's year,
 tile by tile (\code{tile_m}). With \code{prune_m}, dead-end branches shorter
-than it are trimmed (see \code{prune_spurs()}); with \code{dissolve_years: true}, the
+than it are trimmed (see \code{prune_spurs()}); with \code{min_line_m}, connected
+centrelines shorter than it are dropped; with \code{dissolve_years: true}, the
 strips of all years are thinned as one and the centreline is dated
 piece by piece as in step 2.
 The result is one GeoPackage like a source's features, which the
