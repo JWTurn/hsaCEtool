@@ -15,10 +15,14 @@
 #'   3. a piece with no strip within `match_m` is kept only if its line meets
 #'      one of the `unmatched_keep` conditions (the first that matches names it
 #'      in `how`), with the line's own year (none: every year);
-#'   4. strip cells farther than `match_m` from every line are made into
-#'      polygons (pieces of at least `min_strip_cells` cells) and thinned to
+#'   4. strip cells farther than `match_m` from every line of the
+#'      `mask_categories` (default: the category) are made into polygons
+#'      (pieces of at least `min_strip_cells` cells) and thinned to
 #'      centrelines ([centerline::cnt_skeleton()]), with the strip's year,
-#'      tile by tile (`tile_m`).
+#'      tile by tile (`tile_m`). With `prune_m`, dead-end branches shorter
+#'      than it are trimmed (see `prune_spurs()`); with `dissolve_years: true`, the
+#'      strips of all years are thinned as one and the centreline is dated
+#'      piece by piece as in step 2.
 #'   The result is one GeoPackage like a source's features, which the
 #'   category's layers use instead of the lines' and strips' features of that
 #'   category.
@@ -30,7 +34,9 @@
 #'   `piece_m`, `match_m`, `unmatched_keep` (list of conditions, each with
 #'   `where` and/or `match` as in a rule, and `how`), `min_strip_cells`,
 #'   `tile_m`, `keep` (the skeleton's simplification, see
-#'   [centerline::cnt_skeleton()]).
+#'   [centerline::cnt_skeleton()]), `mask_categories` (categories of the
+#'   lines that mask strips; default the category), `prune_m` (0 = no
+#'   pruning), `dissolve_years` (default false).
 #' @param out character. GeoPackage to write.
 #' @return `out`, with layers "disturbance" (category, subtype and `how`:
 #'   strip_year, the name of an unmatched_keep condition, or strip_only;
@@ -68,6 +74,9 @@ build_roads <- function(lines, strips, template, rb, out) {
       year[hit] <- attrs$year[hit]
     }
     keep <- !is.na(how)
+    if (!any(keep)) {
+      return(NULL)
+    }
     v <- p$geom[keep]
     v$category <- category
     v$subtype <- how[keep]
@@ -77,8 +86,17 @@ build_roads <- function(lines, strips, template, rb, out) {
     v
   })
   pieces <- Filter(Negate(is.null), pieces)
-  # 4: strips with no line within match_m, thinned to centrelines
-  centre <- strip_centrelines(strip_r, ln, rb, category)
+  # 4: strips with no line (of mask_categories) within match_m, thinned to centrelines
+  mask_cats <- unlist(rb$mask_categories %||% category)
+  mask_ln <- purrr::map(mask_cats, function(cc) {
+    if (identical(cc, category)) {
+      sf::st_geometry(ln)
+    } else {
+      sf::st_geometry(read_category_lines(lines, cc))
+    }
+  })
+  mask_ln <- sf::st_sf(geometry = purrr::reduce(mask_ln, c))
+  centre <- strip_centrelines(strip_r, mask_ln, rb, category)
   # unnamed: rbind() would take named SpatVectors as its other arguments
   all <- unname(c(pieces, if (!is.null(centre)) list(centre)))
   feats <- if (length(all)) do.call(rbind, all) else NULL
@@ -191,7 +209,7 @@ piece_strip_years <- function(geom, strip_r, match_m) {
 
 #' @title Strips with no line nearby, thinned to centrelines
 #' @param strip_r SpatRaster. Strip years (0 = none, 1 = no year).
-#' @param ln sf. The lines.
+#' @param ln sf. The lines that mask strips (within `match_m`).
 #' @param rb named list. The road builder's settings.
 #' @param category character.
 #' @return SpatVector of lines (columns as [build_roads()]'s), or NULL.
@@ -205,6 +223,9 @@ strip_centrelines <- function(strip_r, ln, rb, category) {
   tile_m <- as.numeric(rb$tile_m %||% 50000)
   min_cells <- as.integer(rb$min_strip_cells %||% 10)
   simplify <- as.numeric(rb$keep %||% 1)
+  piece_m <- as.numeric(rb$piece_m %||% 50)
+  prune_m <- as.numeric(rb$prune_m %||% 0)
+  dissolve <- isTRUE(rb$dissolve_years)
   cell_area <- prod(terra::res(strip_r))
   e <- as.vector(terra::ext(strip_r))
   xs <- seq(e[1], e[2], by = tile_m)
@@ -227,16 +248,48 @@ strip_centrelines <- function(strip_r, ln, rb, category) {
       if (all(is.na(terra::values(r, mat = FALSE)))) {
         next
       }
-      p <- terra::disagg(terra::as.polygons(r, dissolve = TRUE))
+      # dissolve_years: one polygon per strip, whatever its years
+      pr <- if (dissolve) terra::ifel(is.na(r), NA, 1L) else r
+      p <- terra::disagg(terra::as.polygons(pr, dissolve = TRUE))
       names(p) <- 'burn'
       p <- p[terra::expanse(p, unit = 'm') >= min_cells * cell_area]
       if (nrow(p) == 0) {
         next
       }
       # one skeleton per polygon, keeping its columns
-      s <- terra::vect(centerline::cnt_skeleton(sf::st_as_sf(p), keep = simplify))
+      s <- centerline::cnt_skeleton(sf::st_as_sf(p), keep = simplify)
+      if (prune_m > 0 && nrow(s) > 0) {
+        s <- purrr::map(unique(s$burn), function(b) {
+          g <- prune_spurs(sf::st_geometry(s)[s$burn == b], prune_m)
+          if (length(g) == 0) NULL else sf::st_sf(burn = b, geometry = g)
+        })
+        s <- Filter(Negate(is.null), s)
+        if (length(s) == 0) {
+          next
+        }
+        s <- purrr::reduce(s, rbind)
+      }
       if (nrow(s) == 0) {
         next
+      }
+      if (dissolve) {
+        # date the centreline piece by piece from the strips' years nearby
+        g <- suppressWarnings(sf::st_cast(
+          sf::st_cast(sf::st_geometry(s), 'MULTILINESTRING'),
+          'LINESTRING'
+        ))
+        lp <- line_pieces(g, piece_m)
+        if (is.null(lp)) {
+          next
+        }
+        yr <- piece_strip_years(lp$geom, r, match_m)
+        s <- lp$geom[!is.na(yr)]
+        if (nrow(s) == 0) {
+          next
+        }
+        s$burn <- yr[!is.na(yr)]
+      } else {
+        s <- terra::vect(s)
       }
       s$category <- category
       s$subtype <- 'strip_only'
@@ -247,6 +300,62 @@ strip_centrelines <- function(strip_r, ln, rb, category) {
     }
   }
   if (length(out)) do.call(rbind, out) else NULL
+}
+
+#' @title Trim short dead-end branches from a centreline
+#' @description Thinning a blocky strip leaves short branches: spurs at stair
+#'   steps along its edge and crosses on single blocks. Repeated until nothing
+#'   changes: lines are joined between junctions; a dead-end line shorter than
+#'   `prune_m` is dropped, except that where every line at a junction but one
+#'   (or none) is a short dead end, the longest of them are kept so the
+#'   junction still joins two lines (a cross on one block becomes one line);
+#'   a line with two dead ends shorter than `prune_m` is dropped.
+#' @param g sfc of lines.
+#' @param prune_m numeric. Shortest dead-end branch kept (m).
+#' @return sfc of LINESTRINGs, joined between junctions (may be empty).
+#' @keywords internal
+#' @noRd
+prune_spurs <- function(g, prune_m) {
+  repeat {
+    u <- sf::st_cast(sf::st_union(g), 'MULTILINESTRING')
+    e <- suppressWarnings(sf::st_cast(sf::st_line_merge(u), 'LINESTRING'))
+    if (length(e) == 0) {
+      return(e)
+    }
+    xy <- data.table::as.data.table(sf::st_coordinates(e))
+    ends <- xy[, .(x = X[c(1, .N)], y = Y[c(1, .N)], end = 1:2), by = L1]
+    ends[, node := paste(round(x, 3), round(y, 3))]
+    ends[, deg := .N, by = node]
+    ed <- ends[,
+      .(
+        leaf1 = deg[1] == 1,
+        leaf2 = deg[2] == 1,
+        junction = if (deg[1] == 1) node[2] else node[1]
+      ),
+      by = L1
+    ]
+    ed[, len := as.numeric(sf::st_length(e))[L1]]
+    ed[, drop := FALSE]
+    # lines with two dead ends: dropped if short
+    ed[leaf1 & leaf2 & len < prune_m, drop := TRUE]
+    # short dead ends at a junction: keep enough of the longest for a through line
+    sp <- ed[xor(leaf1, leaf2) & len < prune_m]
+    if (nrow(sp)) {
+      deg <- unique(ends[, .(junction = node, d = deg)])
+      sp <- deg[sp, on = .(junction)]
+      data.table::setorder(sp, junction, -len)
+      sp[, n_keep := pmax(0L, 2L - (d - .N)), by = junction]
+      sp[, drop_it := seq_len(.N) > n_keep, by = junction]
+      ed[sp[drop_it == TRUE], drop := TRUE, on = .(L1)]
+    }
+    if (!any(ed$drop)) {
+      return(e)
+    }
+    g <- e[!ed$drop]
+    if (length(g) == 0) {
+      return(g)
+    }
+  }
 }
 
 #' @title Length of the built roads by how they were made

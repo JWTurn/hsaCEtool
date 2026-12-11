@@ -602,7 +602,10 @@ landscape:
                           # category (default road), lines (a source), strips (sources),
                           # piece_m (50), match_m (100), unmatched_keep (conditions with where/match
                           # and how: lines with no strip kept only if one matches), min_strip_cells
-                          # (10), tile_m (50000), keep (skeleton simplification, 1 = none)
+                          # (10), tile_m (50000), keep (skeleton simplification, 1 = none;
+                          # > 1 adds points along the strip edges), mask_categories (categories
+                          # of the lines that mask strips; default the category), prune_m
+                          # (0 = no pruning), dissolve_years (false)
     yukon_merge: null     # merge GeoYukon with Yukon work packages, with years (see config/NMC.yaml
                           # and R/yukon_disturbance.R): build (true/false), inputs (geoyukon_lines,
                           # geoyukon_polys, extent, work_packages, mines, reclass: each url and file),

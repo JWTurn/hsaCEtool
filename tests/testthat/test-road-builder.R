@@ -132,3 +132,98 @@ test_that('roads: the road layers use the built roads, other categories every so
   dcfg$road_builder <- list(lines = 'bc', strips = list('cws'))
   expect_error(targets_disturbance(built, dcfg), 'not sources: cws')
 })
+
+test_that('roads: short dead-end branches are trimmed, keeping a through line', {
+  ln <- function(...) sf::st_linestring(rbind(...))
+  g <- sf::st_sfc(
+    # a road with a 50 m spur
+    ln(c(0, 0), c(1000, 0)),
+    ln(c(500, 0), c(500, 50)),
+    # a cross of four arms of 90-100 m
+    ln(c(0, 500), c(100, 500)),
+    ln(c(100, 500), c(200, 500)),
+    ln(c(100, 400), c(100, 500)),
+    ln(c(100, 500), c(100, 590)),
+    # an 80 m line on its own
+    ln(c(0, 900), c(80, 900)),
+    crs = 3005
+  )
+  p <- prune_spurs(g, 150)
+  len <- sort(as.numeric(sf::st_length(p)))
+  expect_equal(len, c(200, 1000))
+  # nothing shorter than prune_m: unchanged, joined between junctions
+  expect_equal(sum(as.numeric(sf::st_length(prune_spurs(g, 10)))), 1520)
+})
+
+test_that('roads: strips over lines of mask_categories, pruning and one skeleton per strip', {
+  skip_if_not_installed('centerline')
+  dir <- withr::local_tempdir()
+  tmpl <- terra::rast(terra::ext(0, 3000, 0, 3000), resolution = 30, crs = 'EPSG:3005')
+  terra::values(tmpl) <- 1
+  tf <- file.path(dir, 'template.tif')
+  terra::writeRaster(tmpl, tf)
+  ln <- function(m) sf::st_linestring(m)
+  rect <- function(x0, y0, x1, y1) {
+    sf::st_polygon(list(rbind(c(x0, y0), c(x1, y0), c(x1, y1), c(x0, y1), c(x0, y0))))
+  }
+  # a trail (lfother) along the strip at x = 500; a strip at x = 2000, built 1990 in the
+  # south and 2005 in the north, with a block sticking out to the east
+  lines <- write_features(
+    list(ln(rbind(c(100, 100), c(200, 100))), ln(rbind(c(500, 200), c(500, 1800)))),
+    data.frame(
+      category = c('road', 'lfother'),
+      subtype = NA_character_,
+      year = NA_integer_,
+      file = 'bc.gdb'
+    ),
+    file.path(dir, 'lines.gpkg')
+  )
+  strips <- write_features(
+    list(
+      rect(450, 200, 550, 1800),
+      rect(1950, 200, 2050, 1000),
+      rect(1950, 1000, 2050, 1800),
+      rect(2050, 1400, 2110, 1490)
+    ),
+    data.frame(
+      category = 'road',
+      subtype = NA_character_,
+      year = c(2000L, 1990L, 2005L, 2005L),
+      file = 'chip.gpkg'
+    ),
+    file.path(dir, 'strips.gpkg')
+  )
+  rb <- list(category = 'road', piece_m = 50, match_m = 100, min_strip_cells = 10)
+  only <- function(rb, name) {
+    x <- sf::st_read(
+      build_roads(lines, strips, tf, rb, file.path(dir, name)),
+      layer = 'disturbance',
+      quiet = TRUE
+    )
+    x[x$how == 'strip_only', ]
+  }
+  joined <- function(x) {
+    sf::st_cast(sf::st_line_merge(sf::st_cast(sf::st_union(x), 'MULTILINESTRING')), 'LINESTRING')
+  }
+  xmid <- function(x) sf::st_coordinates(sf::st_centroid(sf::st_geometry(x)))[, 1]
+  # default: the strip over the trail becomes road; the strip at x = 2000 is two skeletons
+  a <- only(rb, 'a.gpkg')
+  expect_true(any(abs(xmid(a) - 500) < 100))
+  expect_setequal(a$year[xmid(a) > 1500], c(1990L, 2005L))
+  # mask_categories: nothing over the trail
+  rb$mask_categories <- list('road', 'lfother')
+  b <- only(rb, 'b.gpkg')
+  expect_false(any(abs(xmid(b) - 500) < 100))
+  # pruning and one skeleton per strip: a single line, dated along it
+  rb$prune_m <- 150
+  rb$dissolve_years <- TRUE
+  ## keep = 1 thins from the polygon corners only: on a long straight strip the
+  ## skeleton breaks up; adding points along the edges keeps it whole
+  rb$keep <- 3
+  d <- only(rb, 'd.gpkg')
+  expect_length(joined(d), 1L)
+  ymid <- sf::st_coordinates(sf::st_centroid(sf::st_geometry(d)))[, 2]
+  expect_true(all(d$year[ymid < 850] == 1990))
+  expect_true(all(d$year[ymid > 1150] == 2005))
+  expect_gt(sum(as.numeric(sf::st_length(d))), 1300)
+})
