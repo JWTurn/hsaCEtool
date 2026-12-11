@@ -1090,7 +1090,25 @@ snapshots that draw roads as polygons (e.g. CHIP, CWS) (target
 - Strip cells farther than `match_m` from every line, in pieces of at least
   `min_strip_cells` cells (default 10), are thinned to centrelines (the
   `centerline` package, tile by tile of `tile_m`, default 50 km), with the
-  strip's year.
+  strip's year. Options, each off by default:
+  - `mask_categories`: the categories of the lines' source whose lines mask
+    strips (default: the category only). E.g. `[road, lfother]`, so a strip
+    lying over a trail (lfother) does not add a road there.
+  - `keep`: the thinning's simplification (default 1 = none). With 1 the
+    centreline is drawn from the polygon's corners only, and on long straight
+    strips it breaks up; above 1 (e.g. 3) adds points along the edges.
+  - `prune_m`: dead-end branches shorter than this (m) are trimmed, repeating
+    until none is left; where every branch at a junction is short, the
+    longest are kept so the junction still joins two lines. A line with two
+    dead ends shorter than `prune_m` is dropped. Default 0 (no pruning).
+  - `min_line_m`: after pruning, connected centrelines (a line and its
+    branches) shorter than this (m) are dropped, e.g. scraps of strips left
+    just outside `match_m` of a line. Default 0 (keep all). Measured within a
+    tile, and per year unless `dissolve_years: true`.
+  - `dissolve_years: true`: the strips of all years are thinned as one, so a
+    strip with several years gives one centreline; it is then cut into
+    pieces of about `piece_m`, each dated like the lines' pieces (most common
+    strip year within `match_m`). Default false: one centreline per year.
 - That category's layers then use the built roads, plus that category's
   features from sources not named in `lines` or `strips`; other categories
   use every source as before. The GeoPackage's "summary" layer gives the
