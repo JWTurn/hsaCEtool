@@ -548,6 +548,10 @@ landscape:
   # model species) come from the VRI releases (build_species_year()): each species' share
   # of the stand (share) or share x crown closure (crown), 0 in non-treed and regenerating
   # cells, so harvest lowers them.
+  # Harvest classes (build: harvest_class, harvest_class_cell; class = regen or regrown) are
+  # built in the same pass, with species rows: the share of all cells whose last event is
+  # a harvest (not an uncut patch VRI photographed later) that are still regenerating or
+  # have regrown, by the regrowth settings above. Windowed by species: window_m.
   species:
     source: null           # vri: species layers from the VRI releases below (needed for
                            # species rows in the layer table)

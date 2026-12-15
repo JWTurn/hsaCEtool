@@ -207,6 +207,16 @@ test_that('check_config: species layers need VRI releases, a crosswalk and regro
   expect_match(err, 'no entry for regen_cover_pct 15')
 })
 
+test_that('check_config: harvest class layers need species layers and class regen or regrown', {
+  cfg <- test_config()
+  hc <- data.table::copy(cfg$layers)
+  hc[, `:=`(name = 'cut', build = 'harvest_class', class = 'old')]
+  cfg$layers <- hc
+  err <- tryCatch(check_config(cfg), error = conditionMessage)
+  expect_match(err, 'add a species row')
+  expect_match(err, 'need class regen or regrown: cut')
+})
+
 test_that('check_config: coarser species layers must be whole multiples of the finest', {
   cfg <- test_config()
   cfg$landscape$template$factors <- list(3, 40, 45, 160)

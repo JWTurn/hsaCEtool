@@ -13,6 +13,9 @@
 # Cells with no VRI polygon (outside BC, gaps) are missing; SCANFI fills them later.
 # Two values per species: `share` (percent of the stand / 100) and `crown` (share x crown
 # closure / 100, closer to SCANFI's crown cover).
+# Optional harvest classes, by the same rules: the share of all cells whose last event is a
+# harvest (not an uncut patch VRI photographed later) that are still regenerating (`regen`) or
+# have regrown (`regrown`).
 
 #' @title Years a stand takes to count as forest again, by type of event
 #' @description From `landscape: regrowth:`: the row of `years_to_cover` for
@@ -217,7 +220,10 @@ vri_polygon_values <- function(tab, crosswalk, species) {
 #'       those within a circle of that radius (m), as for land cover}
 #'   }
 #'   with `<value>` "share" or "crown". Non-treed and regenerating cells count as 0, so
-#'   harvest lowers the shares. Also writes `species_summary_<year>.csv`: how many 30 m cells
+#'   harvest lowers the shares. With `harvest_classes`, also writes
+#'   `harvest_class_cell_<class>` and `harvest_class_<class>` the same way: the share of all
+#'   30 m cells (not only those with VRI) whose last event is a harvest, other than an uncut
+#'   patch (as above), that are still regenerating (`regen`) or have regrown (`regrown`). Also writes `species_summary_<year>.csv`: how many 30 m cells
 #'   took each release, were regenerating (by type) or standing after an event, had no VRI
 #'   polygon, and the cells where a release "as of" the very year of the next event would
 #'   have been used had that release been allowed (`edge_*`): how many, how many of those
@@ -240,6 +246,7 @@ vri_polygon_values <- function(tab, crosswalk, species) {
 #' @param out_dir character. Folder to write to.
 #' @param margin character or NULL. The template with a margin, which the release grids and
 #'   the events' cell numbers refer to (NULL: the finest template).
+#' @param harvest_classes character. Harvest classes to build: "regen", "regrown", or none.
 #' @return character. Files written.
 #' @author Julie W. Turner
 #' @export
@@ -255,9 +262,15 @@ build_species_year <- function(
   window_m,
   templates,
   out_dir,
-  margin = NULL
+  margin = NULL,
+  harvest_classes = character()
 ) {
   stopifnot(length(year) == 1, length(grids) == length(asof), length(grids) > 0)
+  harvest_classes <- sort(unique(harvest_classes))
+  if (length(setdiff(harvest_classes, c('regen', 'regrown')))) {
+    stop('build_species_year(): harvest_classes must be regen and/or regrown', call. = FALSE)
+  }
+  H <- length(harvest_classes)
   if (is.unsorted(asof, strictly = TRUE)) {
     stop('build_species_year(): releases must be in increasing order of asof', call. = FALSE)
   }
@@ -314,7 +327,10 @@ build_species_year <- function(
     share = terra::rast(coarse, nlyrs = S + 1),
     crown = terra::rast(coarse, nlyrs = S + 1)
   )
-  tmps <- c(share = tempfile(fileext = '.tif'), crown = tempfile(fileext = '.tif'))
+  if (H) {
+    outs$harvest <- terra::rast(coarse, nlyrs = H + 1)
+  }
+  tmps <- purrr::map_chr(outs, function(o) tempfile(fileext = '.tif'))
   on.exit(unlink(tmps), add = TRUE)
   for (v in names(outs)) {
     terra::writeStart(outs[[v]], tmps[[v]], overwrite = TRUE, datatype = 'FLT4S')
@@ -334,6 +350,7 @@ build_species_year <- function(
     no_vri = 0,
     regen_fire = 0,
     regen_harvest = 0,
+    regrown_harvest = 0,
     standing_after_event = 0,
     no_release = 0,
     stats::setNames(numeric(R), paste0('release_asof_', asof)),
@@ -383,13 +400,17 @@ build_species_year <- function(
     type[b$k - off] <- b$type
     regenerating <- !is.na(last) & (yr - last) < regen[type]
     regenerating[is.na(regenerating)] <- FALSE
-    standing <- regenerating &
-      type %in% keep_types &
+    survived <- type %in%
+      keep_types &
       !is.na(ref) &
       ref > last &
       !is.na(origin) &
       origin < last - age_margin
+    standing <- regenerating & survived
     zero <- inside & regenerating & !standing
+    # harvest classes: last event a harvest, not an uncut patch; still regenerating or regrown
+    cut <- inside & !is.na(type) & type == 'harvest' & !survived
+    regrown <- cut & !regenerating
     vals[zero, ] <- 0
 
     # cells where allowing a release "as of" the event's own year would change the release
@@ -411,17 +432,23 @@ build_species_year <- function(
     tally['no_release'] <- tally['no_release'] + sum(inside & pick == 0)
     tally['regen_fire'] <- tally['regen_fire'] + sum(zero & type == 'fire', na.rm = TRUE)
     tally['regen_harvest'] <- tally['regen_harvest'] + sum(zero & type == 'harvest', na.rm = TRUE)
+    tally['regrown_harvest'] <- tally['regrown_harvest'] + sum(regrown)
     tally['standing_after_event'] <- tally['standing_after_event'] + sum(inside & standing)
 
     vals[!inside, ] <- NA
     col <- rep(cc, nr)
     for (v in names(outs)) {
-      j <- if (v == 'share') seq_len(S) else S + seq_len(S)
-      ok <- !is.na(vals[, j[1]])
+      x <- switch(
+        v,
+        share = vals[, seq_len(S), drop = FALSE],
+        crown = vals[, S + seq_len(S), drop = FALSE],
+        harvest = cbind(regen = cut & !regrown, regrown = regrown)[, harvest_classes, drop = FALSE]
+      )
+      ok <- if (v == 'harvest') inside else !is.na(x[, 1])
       cnt <- tabulate(col[ok], nbins = ncc)
-      sums <- matrix(0, ncc, S)
+      sums <- matrix(0, ncc, ncol(x))
       if (any(ok)) {
-        s <- rowsum(vals[ok, j, drop = FALSE], col[ok])
+        s <- rowsum(x[ok, , drop = FALSE] * 1, col[ok])
         sums[as.integer(rownames(s)), ] <- s
       }
       means <- sums / cnt
@@ -437,12 +464,14 @@ build_species_year <- function(
   files <- character()
   for (v in names(outs)) {
     p1 <- terra::rast(tmps[[v]])
-    names(p1) <- c(species, 'n')
+    lyr <- if (v == 'harvest') harvest_classes else species
+    stem <- if (v == 'harvest') 'harvest_class' else paste0('species_', v)
+    names(p1) <- c(lyr, 'n')
     for (res in resolutions) {
       p <- if (res == res1) p1 else coarser_props(p1, round(res / res1))
-      p <- terra::mask(p[[species]], terra::rast(template_file(templates, res)))
-      out <- file.path(out_dir, sprintf('species_%s_cell_%s_%sm_%d.tif', v, species, res, yr))
-      for (s in seq_len(S)) {
+      p <- terra::mask(p[[lyr]], terra::rast(template_file(templates, res)))
+      out <- file.path(out_dir, sprintf('%s_cell_%s_%sm_%d.tif', stem, lyr, res, yr))
+      for (s in seq_along(lyr)) {
         terra::writeRaster(p[[s]], out[s], datatype = 'FLT4S', gdal = gdal_opts, overwrite = TRUE)
       }
       files <- c(files, out)
@@ -451,8 +480,8 @@ build_species_year <- function(
         # as for land cover: circular weights, NA ignored, edges padded with 0
         wts <- terra::focalMat(p, d = w, type = 'circle')
         pw <- terra::focal(p, wts, na.rm = TRUE, pad = TRUE, padValue = 0)
-        out <- file.path(out_dir, sprintf('species_%s_%s_%sm_%d.tif', v, species, res, yr))
-        for (s in seq_len(S)) {
+        out <- file.path(out_dir, sprintf('%s_%s_%sm_%d.tif', stem, lyr, res, yr))
+        for (s in seq_along(lyr)) {
           terra::writeRaster(
             pw[[s]],
             out[s],

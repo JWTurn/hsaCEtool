@@ -320,7 +320,9 @@ check_config <- function(cfg) {
       'species_share',
       'species_share_cell',
       'species_crown',
-      'species_crown_cell'
+      'species_crown_cell',
+      'harvest_class',
+      'harvest_class_cell'
     )
     built <- cfg$layers[!is.na(build)]
     bad <- built[!build %in% builds]$name
@@ -347,7 +349,7 @@ check_config <- function(cfg) {
     # coarser resolution to be a whole multiple of it (e.g. 90 m species cells
     # cannot make 1200 m cells: 13.3 across); otherwise the build fails late
     groups <- list(
-      species = startsWith(built$build, 'species_'),
+      species = startsWith(built$build, 'species_') | startsWith(built$build, 'harvest_class'),
       landcover = built$build %in% c('landcover', 'landcover_cell'),
       forest_age = built$build %in% 'forest_age'
     )
@@ -571,6 +573,21 @@ check_config <- function(cfg) {
       }
       if (isTRUE(sr$no_outline) && is.null(cfg$landscape$fire$no_outline)) {
         add(p, 'no_outline: true needs landscape: fire: no_outline')
+      }
+    }
+    hcr <- built[startsWith(build, 'harvest_class')]
+    if (nrow(hcr)) {
+      if (!any(startsWith(built$build, 'species_'))) {
+        add(
+          'layer table: harvest_class layers are built with the species layers; add a species row'
+        )
+      }
+      bad <- hcr[!class %in% c('regen', 'regrown')]$name
+      if (length(bad)) {
+        add(
+          'layer table: harvest_class layers need class regen or regrown: ',
+          paste(bad, collapse = ', ')
+        )
       }
     }
     spr <- built[startsWith(build, 'species_')]
