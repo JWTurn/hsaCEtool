@@ -162,6 +162,8 @@ test_that('model settings are checked', {
   bad$models <- list(m3 = list(formula = form, n_random = 5, random_na = 'drop', export = 'yes'))
   p <- check_model_settings(bad, 30, toy_seasons)
   expect_true(any(grepl('random_na must be', p)))
+  bad$models <- list(m4 = list(formula = form, n_random = 5, na_fill = list(prop_ab_240_end = 'x')))
+  expect_true(any(grepl('na_fill must name', check_model_settings(bad, 30, toy_seasons))))
   # capped distances are named with _adj; the old columns setting is refused
   cols <- ok
   cols$distance_cap$columns <- '^dist_'
@@ -317,6 +319,42 @@ test_that('subsets, seasons and missing values in the model table', {
   expect_false('A0001_1' %in% r$data$indiv_step_id) # a missing value at a used step still drops it
   expect_equal(r$log[grepl('^random steps kept', what), n], 1L)
   expect_equal(r$log[grepl('fewer than 3', what), n], 1L)
+  # na_fill: the value where missing, a 0/1 <name>_na column, and the steps kept
+  form_fill <- sub(
+    'prop_ab_240_end +',
+    'prop_ab_240_end + prop_ab_240_end_na +',
+    form,
+    fixed = TRUE
+  )
+  r <- build_model_data(
+    steps,
+    files,
+    codes,
+    common,
+    list(formula = form_fill, n_random = 3, na_fill = list(prop_ab_240_end = 0.5))
+  )
+  expect_true('A0001_1' %in% r$data$indiv_step_id)
+  expect_false(anyNA(r$data$prop_ab_240_end))
+  a1 <- r$data[indiv_step_id == 'A0001_1' & case_ == TRUE]
+  expect_equal(c(a1$prop_ab_240_end, a1$prop_ab_240_end_na), c(0.5, 1))
+  expect_equal(
+    r$data[indiv_step_id == 'A0001_2' & !case_, prop_ab_240_end_na],
+    c(1, 0, 0)
+  )
+  expect_equal(sum(r$data$prop_ab_240_end_na), 2)
+  expect_equal(r$log[grepl('_na: filled', what), n], c(1L, 1L))
+  expect_equal(r$log[grepl('used step', what), n], 0L)
+  # a filled covariate must be in the formula
+  expect_error(
+    build_model_data(
+      steps,
+      files,
+      codes,
+      common,
+      list(formula = form, n_random = 3, na_fill = list(prop_zz_240_end = 1))
+    ),
+    'does not use: prop_zz_240_end'
+  )
 })
 
 test_that('text and grouping columns become factors only at the end, with the levels present', {
