@@ -180,7 +180,7 @@ targets_harvest <- function(
   year_from = 'previous',
   bc_from_file = FALSE
 ) {
-  harv <- built[startsWith(build, 'harvest_')]
+  harv <- built[startsWith(build, 'harvest_') & !startsWith(build, 'harvest_class')]
   if (nrow(harv) == 0 && !need_history) {
     return(list())
   }
