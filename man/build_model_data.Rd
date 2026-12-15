@@ -16,7 +16,8 @@ build_model_data(steps, files, codes, common, model)
 \item{common}{named list. \verb{model:} settings \code{groups} and \code{distance_cap}, and
 \code{seasons}: the model's seasons (\code{\link[=season_dates]{season_dates()}}).}
 
-\item{model}{named list. This model's settings (formula, n_random, random_na, seasons, subset).}
+\item{model}{named list. This model's settings (formula, n_random, random_na, na_fill,
+seasons, subset).}
 }
 \value{
 list: \code{data} (data.table, in the order of \code{steps}) and \code{log}
@@ -40,7 +41,10 @@ animal went. The covariate without \verb{_adj} is not changed;
 \item missing values, with a warning naming the columns: a step whose used
 step has one is dropped. A random step with one is skipped, and the
 next random step is used instead (\code{random_na: replace}, the default),
-or kept as it is (\code{random_na: keep}; glmmTMB leaves it out when fitting);
+or kept as it is (\code{random_na: keep}; glmmTMB leaves it out when fitting).
+First, covariates in \code{na_fill} (e.g. \code{{forest_age_90_end: 180}}) get the
+value given where missing, and a column \verb{<name>_na} is 1 there and 0
+elsewhere, for the formula to use (e.g. a "no stand age" term);
 \item each used step keeps its first \code{n_random} random steps: with no missing
 values (fewer only if not enough are left; counted in the log), or with
 \code{random_na: keep}, the first \code{n_random} as they come;

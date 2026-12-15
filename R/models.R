@@ -201,6 +201,18 @@ check_model_settings <- function(mcfg, n_made, seasons) {
     ) {
       add('models: ', nm, ': random_na must be replace or keep')
     }
+    fill <- m$na_fill
+    if (
+      !is.null(fill) &&
+        (is.null(names(fill)) ||
+          !all(purrr::map_lgl(fill, function(v) is.numeric(v) && length(v) == 1)))
+    ) {
+      add(
+        'models: ',
+        nm,
+        ': na_fill must name covariates with one number each, e.g. {forest_age_90_end: 180}'
+      )
+    }
     if (!is.null(m$control)) {
       ctrl_ok <- names(formals(glmmTMB::glmmTMBControl))
       if (!is.list(m$control) || is.null(names(m$control)) || any(!names(m$control) %in% ctrl_ok)) {
@@ -395,7 +407,10 @@ read_extracted <- function(files, cols, rows) {
 #'   4. missing values, with a warning naming the columns: a step whose used
 #'      step has one is dropped. A random step with one is skipped, and the
 #'      next random step is used instead (`random_na: replace`, the default),
-#'      or kept as it is (`random_na: keep`; glmmTMB leaves it out when fitting);
+#'      or kept as it is (`random_na: keep`; glmmTMB leaves it out when fitting).
+#'      First, covariates in `na_fill` (e.g. `{forest_age_90_end: 180}`) get the
+#'      value given where missing, and a column `<name>_na` is 1 there and 0
+#'      elsewhere, for the formula to use (e.g. a "no stand age" term);
 #'   5. each used step keeps its first `n_random` random steps: with no missing
 #'      values (fewer only if not enough are left; counted in the log), or with
 #'      `random_na: keep`, the first `n_random` as they come;
@@ -410,7 +425,8 @@ read_extracted <- function(files, cols, rows) {
 #' @param codes data.table from [make_animal_codes()].
 #' @param common named list. `model:` settings `groups` and `distance_cap`, and
 #'   `seasons`: the model's seasons ([season_dates()]).
-#' @param model named list. This model's settings (formula, n_random, random_na, seasons, subset).
+#' @param model named list. This model's settings (formula, n_random, random_na, na_fill,
+#'   seasons, subset).
 #' @return list: `data` (data.table, in the order of `steps`) and `log`
 #'   (data.table: what was kept, adjusted and dropped).
 #' @author Julie W. Turner
@@ -420,7 +436,16 @@ build_model_data <- function(steps, files, codes, common, model) {
   vars <- all.vars(f)
   step_vars <- intersect(vars, names(steps))
   derived <- c('season', 'yearseason')
-  cov <- setdiff(vars, c(step_vars, derived))
+  fill <- model$na_fill %||% list()
+  flags <- sprintf('%s_na', names(fill))
+  cov <- setdiff(vars, c(step_vars, derived, flags))
+  if (length(setdiff(names(fill), cov))) {
+    stop(
+      'na_fill names covariates the formula does not use: ',
+      paste(setdiff(names(fill), cov), collapse = ', '),
+      call. = FALSE
+    )
+  }
   s <- select_model_steps(steps, model, common$seasons %||% list(), unique(c('id', step_vars)))
   log <- list(
     data.table::data.table(what = 'steps kept (used)', n = s[case_ == TRUE, .N]),
@@ -463,7 +488,7 @@ build_model_data <- function(steps, files, codes, common, model) {
     )
   }
   grouped <- purrr::keep(src, function(x) !is.null(x$rule))
-  keep_cols <- unique(c('case_', 'indiv_step_id', 'id', setdiff(vars, 'id')))
+  keep_cols <- unique(c('case_', 'indiv_step_id', 'id', setdiff(vars, 'id'), flags))
   check_cols <- setdiff(keep_cols, 'id')
   n_random <- model$n_random
   keep_na <- identical(model$random_na, 'keep')
@@ -489,6 +514,13 @@ build_model_data <- function(steps, files, codes, common, model) {
       data.table::set(x, i = which(x$indiv_step_id %in% far), j = v, value = cap$set_to_km * 1000)
       length(far)
     })
+
+    # na_fill: the value given where missing, and a 0/1 column <name>_na
+    for (v in names(fill)) {
+      miss <- is.na(x[[v]])
+      data.table::set(x, j = paste0(v, '_na'), value = as.numeric(miss))
+      data.table::set(x, i = which(miss), j = v, value = fill[[v]])
+    }
 
     # missing values: drop the step at a used step; at a random step, skip the row
     # (random_na: replace) or keep it (random_na: keep)
@@ -525,6 +557,12 @@ build_model_data <- function(steps, files, codes, common, model) {
         ' km'
       ),
       n = sum(purrr::map_int(parts, function(p) p$n_far[i]))
+    )
+  }
+  for (v in flags) {
+    log[[length(log) + 1]] <- data.table::data.table(
+      what = paste0(v, ': filled, in the model (', c('used', 'random'), ')'),
+      n = c(sum(s[[v]] == 1 & s$case_), sum(s[[v]] == 1 & !s$case_))
     )
   }
   nas <- purrr::map(seq_along(check_cols), function(j) {

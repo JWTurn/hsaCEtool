@@ -1,5 +1,11 @@
 # hsaCEtool 0.0.0.9000
 
+- Models can fill missing covariates (`na_fill`, e.g. `{forest_age_90_end: 180}`): the value is
+  used where the covariate is missing, and a 0/1 column `<name>_na` marks those rows for the
+  formula (e.g. a "no stand age" term for rock and ice), so those steps stay in the model
+  instead of being dropped or replaced. Off by default: no change for other projects. Code that
+  predicts from such a model must fill the covariate and make the `_na` column the same way.
+
 - Fix: downloads read archives over 2 GB (e.g. a 12.5 GB zip). reproducible opens those
   with a system program (`7z` or `unrar`, which must be installed), but with
   `reproducible.useCache = FALSE` (set for the pipeline) it could not find the program
