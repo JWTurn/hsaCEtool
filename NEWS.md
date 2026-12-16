@@ -1,11 +1,16 @@
 # hsaCEtool 0.0.0.9000
 
-- Harvest classes (layer-table builds `harvest_class`, `harvest_class_cell`; class `regen` or
-  `regrown`): the share of cells whose last event is a harvest that are still regenerating
-  or have regrown, by the same rules the species layers use (regrowth years, uncut patches
-  VRI photographed later). Built in the species pass, so they need species rows. Off by
-  default: no change for other projects. Projects with species layers rebuild them once
-  when they add these rows (same values).
+- Harvest classes (layer-table builds `harvest_class`, `harvest_class_cell`): the share of
+  cells that were harvested and are still regenerating (class `regen`) or have regrown
+  (`regrown`), going by each cell's last harvest, whatever came after it (a cut burned since
+  still counts). Classes `regen_last` and `regrown_last` count only cells whose last event of
+  any kind is the harvest, the rule the species layers use. Either way uncut patches VRI
+  photographed later are left out and the regrowth years for harvest set the split. Builds
+  `harvest_class_age`, `harvest_class_age_cell` (same classes) give the mean years since
+  harvest of the class's cells over the same window or cell (missing where there are none).
+  Built in the species pass, so they need species rows. Off by default: no change for other
+  projects. Projects with species layers rebuild them once when they add these rows (same
+  values).
 
 - Models can fill missing covariates (`na_fill`, e.g. `{forest_age_90_end: 180}`): the value is
   used where the covariate is missing, and a 0/1 column `<name>_na` marks those rows for the

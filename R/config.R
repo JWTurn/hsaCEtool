@@ -322,7 +322,9 @@ check_config <- function(cfg) {
       'species_crown',
       'species_crown_cell',
       'harvest_class',
-      'harvest_class_cell'
+      'harvest_class_cell',
+      'harvest_class_age',
+      'harvest_class_age_cell'
     )
     built <- cfg$layers[!is.na(build)]
     bad <- built[!build %in% builds]$name
@@ -582,10 +584,10 @@ check_config <- function(cfg) {
           'layer table: harvest_class layers are built with the species layers; add a species row'
         )
       }
-      bad <- hcr[!class %in% c('regen', 'regrown')]$name
+      bad <- hcr[!class %in% c('regen', 'regrown', 'regen_last', 'regrown_last')]$name
       if (length(bad)) {
         add(
-          'layer table: harvest_class layers need class regen or regrown: ',
+          'layer table: harvest_class layers need class regen, regrown, regen_last or regrown_last: ',
           paste(bad, collapse = ', ')
         )
       }

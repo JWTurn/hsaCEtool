@@ -619,7 +619,9 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
 #' @title Targets: yearly tree species layers from VRI releases
 #' @description With species rows in the layer table (`species_share`, `species_share_cell`,
 #'   `species_crown`, `species_crown_cell`; `class` = model species), and optionally harvest
-#'   class rows (`harvest_class`, `harvest_class_cell`; `class` = regen or regrown), built in
+#'   class rows (`harvest_class`, `harvest_class_cell`, and their mean years since harvest
+#'   `harvest_class_age`, `harvest_class_age_cell`; `class` = regen, regrown, regen_last or
+#'   regrown_last), built in
 #'   the same pass: the settings
 #'   (`cfg_species`), the species crosswalk file, then (with [targets_events()]'s
 #'   `cfg_regrowth` and `disturb_events`) one target per year building every species, value and resolution asked for (see
@@ -634,7 +636,8 @@ targets_species <- function(built, cfg) {
   if (!any(startsWith(rows$build, 'species_'))) {
     return(list())
   }
-  hc <- sort(unique(rows[startsWith(build, 'harvest_class')]$class))
+  hc <- sort(unique(rows[build %in% c('harvest_class', 'harvest_class_cell')]$class))
+  ha <- sort(unique(rows[startsWith(build, 'harvest_class_age')]$class))
   rel <- vri_releases(cfg$landscape$species$vri)
   grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', rel$year), as.symbol)))
   build_call <- substitute(
@@ -662,6 +665,9 @@ targets_species <- function(built, cfg) {
   # harvest classes only when asked for, so other projects' commands do not change
   if (length(hc)) {
     build_call$harvest_classes <- hc
+  }
+  if (length(ha)) {
+    build_call$harvest_ages <- ha
   }
   out <- list(
     tar_target(cfg_species, cfg$landscape$species[c('source', 'window_m')]),

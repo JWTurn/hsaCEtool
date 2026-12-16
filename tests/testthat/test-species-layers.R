@@ -239,7 +239,77 @@ test_that('harvest classes: regenerating and regrown cutblocks, by the same rule
     terra::values(terra::rast(file.path(out, 'species_share_cell_Abie_las_30m_2021.tif'))),
     sp
   )
-  expect_error(build(2021L, 'old'), 'regen and/or regrown')
+  expect_error(build(2021L, 'old'), 'must be among regen, regrown')
+  # with no cut burned since, the last-event classes are the same
+  build(2021L, c('regen_last', 'regrown_last'))
+  expect_equal(
+    row1(file.path(out, 'harvest_class_cell_regrown_last_30m_2021.tif')),
+    c(0, 0, 0, 0, 0, 0, 0, 1)
+  )
+})
+
+test_that('harvest classes: a cut burned since, and mean years since harvest', {
+  dir <- withr::local_tempdir()
+  k <- species_case(dir)
+  out <- file.path(dir, 'out')
+  # the cut of 2000 burns in 2019
+  ev <- k$events
+  fire <- rbind(
+    ev[type == 'fire', .(cell, year)],
+    ev[type == 'harvest' & year == 2000L, .(cell, year = 2019L)]
+  )
+  events <- disturbance_events(ev[type == 'harvest', .(cell, year)], fire)
+  f <- build_species_year(
+    k$grids,
+    c(2015L, 2024L),
+    2021L,
+    events,
+    k$crosswalk,
+    c('Pice_spp', 'Abie_las'),
+    regrowth_test,
+    c(30, 60),
+    list('30' = 30),
+    k$tf$templates,
+    out,
+    margin = k$tf$margin,
+    harvest_classes = c('regen', 'regrown', 'regrown_last'),
+    harvest_ages = c('regen', 'regrown')
+  )
+  row1 <- function(f) {
+    v <- terra::values(terra::rast(f))[1:8, 1]
+    v[is.nan(v)] <- NA
+    v
+  }
+  # by the last harvest it is still a regrown cut; by the last event it is not
+  expect_equal(
+    row1(file.path(out, 'harvest_class_cell_regrown_30m_2021.tif')),
+    c(0, 0, 0, 0, 0, 0, 0, 1)
+  )
+  expect_equal(row1(file.path(out, 'harvest_class_cell_regrown_last_30m_2021.tif')), rep(0, 8))
+  # years since harvest of the class's cells: cut 2020 and 2010 regenerating, 2000 regrown
+  expect_equal(
+    row1(file.path(out, 'harvest_class_age_cell_regen_30m_2021.tif')),
+    c(NA, 1, 11, NA, NA, NA, NA, NA)
+  )
+  expect_equal(
+    row1(file.path(out, 'harvest_class_age_cell_regrown_30m_2021.tif')),
+    c(NA, NA, NA, NA, NA, NA, NA, 21)
+  )
+  # 60 m: the mean over the class's cells only
+  a60 <- terra::values(terra::rast(file.path(out, 'harvest_class_age_cell_regen_60m_2021.tif')))[,
+    1
+  ]
+  a60[is.nan(a60)] <- NA
+  expect_equal(a60, c(1, 11, NA, NA))
+  # window: a mean of the ages nearby, missing where the window has no such cut
+  w <- row1(file.path(out, 'harvest_class_age_regen_30m_2021.tif'))
+  expect_true(w[2] > 1 && w[2] < 11)
+  expect_true(is.na(w[6]))
+  expect_true(file.path(out, 'harvest_class_age_regrown_30m_2021.tif') %in% f)
+  expect_false(file.path(out, 'harvest_class_age_regen_last_30m_2021.tif') %in% f)
+  s <- data.table::fread(file.path(out, 'species_summary_2021.csv'))
+  expect_equal(s$regrown_harvest_any, 2)
+  expect_equal(s$regrown_harvest, 0)
 })
 
 test_that('photo_keep_types limits the standing-forest rule to some event types', {
@@ -403,10 +473,10 @@ test_that('targets_species: none without species rows; settings, events and laye
   expect_false(grepl('harvest_classes', paste(cmd('species_files'), collapse = '')))
   # harvest class rows: built in the same pass, only with species rows
   hc <- data.table::data.table(
-    name = c('regen', 'regrown_cell'),
-    build = c('harvest_class', 'harvest_class_cell'),
-    class = c('regen', 'regrown'),
-    resolution = c(240, 30),
+    name = c('regen', 'regrown_cell', 'regen_age'),
+    build = c('harvest_class', 'harvest_class_cell', 'harvest_class_age'),
+    class = c('regen', 'regrown', 'regen'),
+    resolution = c(240, 30, 240),
     first_year = 2017L,
     last_year = 2022L,
     yearly = TRUE
@@ -416,6 +486,12 @@ test_that('targets_species: none without species rows; settings, events and laye
   expect_match(
     paste(cmd('species_files'), collapse = ''),
     'harvest_classes = c\\("regen", +"regrown" *\\)'
+  )
+  expect_match(paste(cmd('species_files'), collapse = ''), 'harvest_ages = "regen"', fixed = TRUE)
+  expect_match(
+    paste(cmd('layer_files_regen_age'), collapse = ''),
+    '"harvest_class_age_regen"',
+    fixed = TRUE
   )
   expect_match(
     paste(cmd('layer_files_regen'), collapse = ''),
