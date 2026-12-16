@@ -16,7 +16,9 @@ build_species_year(
   window_m,
   templates,
   out_dir,
-  margin = NULL
+  margin = NULL,
+  harvest_classes = character(),
+  harvest_ages = character()
 )
 }
 \arguments{
@@ -49,6 +51,12 @@ older than the event to count as standing forest (default 5), and
 
 \item{margin}{character or NULL. The template with a margin, which the release grids and
 the events' cell numbers refer to (NULL: the finest template).}
+
+\item{harvest_classes}{character. Harvest classes to build: any of "regen", "regrown",
+"regen_last", "regrown_last", or none.}
+
+\item{harvest_ages}{character. Harvest classes (as above) whose mean years since harvest to
+build, or none.}
 }
 \value{
 character. Files written.
@@ -63,7 +71,17 @@ VRI polygon, at every resolution in \code{resolutions}}
 those within a circle of that radius (m), as for land cover}
 }
 with \verb{<value>} "share" or "crown". Non-treed and regenerating cells count as 0, so
-harvest lowers the shares. Also writes \verb{species_summary_<year>.csv}: how many 30 m cells
+harvest lowers the shares. With \code{harvest_classes}, also writes
+\verb{harvest_class_cell_<class>} and \verb{harvest_class_<class>} the same way: the share of all
+30 m cells (not only those with VRI) that were harvested, other than an uncut patch (as
+above), and are still regenerating (\code{regen}: fewer years since the last harvest than
+harvest's regrowth years) or have regrown (\code{regrown}). These go by the last harvest,
+whatever came after it; \code{regen_last} and \code{regrown_last} count only cells whose last event
+of any kind is a harvest (a cut burned since is left out), as the species layers do. With
+\code{harvest_ages}, also writes \verb{harvest_class_age_cell_<class>} and
+\verb{harvest_class_age_<class>}: the mean years since harvest of that class's cells, over the
+same cell or window (missing where the class has no cells). Also writes
+\verb{species_summary_<year>.csv}: how many 30 m cells
 took each release, were regenerating (by type) or standing after an event, had no VRI
 polygon, and the cells where a release "as of" the very year of the next event would
 have been used had that release been allowed (\verb{edge_*}): how many, how many of those

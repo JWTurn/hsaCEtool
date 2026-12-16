@@ -180,7 +180,7 @@ targets_harvest <- function(
   year_from = 'previous',
   bc_from_file = FALSE
 ) {
-  harv <- built[startsWith(build, 'harvest_')]
+  harv <- built[startsWith(build, 'harvest_') & !startsWith(build, 'harvest_class')]
   if (nrow(harv) == 0 && !need_history) {
     return(list())
   }
@@ -618,7 +618,11 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
 }
 #' @title Targets: yearly tree species layers from VRI releases
 #' @description With species rows in the layer table (`species_share`, `species_share_cell`,
-#'   `species_crown`, `species_crown_cell`; `class` = model species): the settings
+#'   `species_crown`, `species_crown_cell`; `class` = model species), and optionally harvest
+#'   class rows (`harvest_class`, `harvest_class_cell`, and their mean years since harvest
+#'   `harvest_class_age`, `harvest_class_age_cell`; `class` = regen, regrown, regen_last or
+#'   regrown_last), built in
+#'   the same pass: the settings
 #'   (`cfg_species`), the species crosswalk file, then (with [targets_events()]'s
 #'   `cfg_regrowth` and `disturb_events`) one target per year building every species, value and resolution asked for (see
 #'   [build_species_year()]), and one `layer_files_<name>` per row.
@@ -628,40 +632,50 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
 #' @keywords internal
 #' @noRd
 targets_species <- function(built, cfg) {
-  rows <- built[startsWith(build, 'species_')]
-  if (nrow(rows) == 0) {
+  rows <- built[startsWith(build, 'species_') | startsWith(build, 'harvest_class')]
+  if (!any(startsWith(rows$build, 'species_'))) {
     return(list())
   }
+  hc <- sort(unique(rows[build %in% c('harvest_class', 'harvest_class_cell')]$class))
+  ha <- sort(unique(rows[startsWith(build, 'harvest_class_age')]$class))
   rel <- vri_releases(cfg$landscape$species$vri)
   grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', rel$year), as.symbol)))
+  build_call <- substitute(
+    build_species_year(
+      GRIDS,
+      ASOF,
+      species_years,
+      disturb_events,
+      species_crosswalk_file,
+      SPECIES,
+      cfg_regrowth,
+      RES,
+      cfg_species$window_m,
+      templates,
+      file.path(landscape_dir, 'species', cfg_species$source),
+      margin = template_margin
+    ),
+    list(
+      GRIDS = grids,
+      ASOF = rel$asof,
+      SPECIES = sort(unique(rows[startsWith(build, 'species_')]$class)),
+      RES = sort(unique(rows$resolution))
+    )
+  )
+  # harvest classes only when asked for, so other projects' commands do not change
+  if (length(hc)) {
+    build_call$harvest_classes <- hc
+  }
+  if (length(ha)) {
+    build_call$harvest_ages <- ha
+  }
   out <- list(
     tar_target(cfg_species, cfg$landscape$species[c('source', 'window_m')]),
     tar_target_raw('species_crosswalk_file', cfg$landscape$species$crosswalk, format = 'file'),
     tar_target_raw('species_years', years_call(rows)),
     tar_target_raw(
       'species_files',
-      substitute(
-        build_species_year(
-          GRIDS,
-          ASOF,
-          species_years,
-          disturb_events,
-          species_crosswalk_file,
-          SPECIES,
-          cfg_regrowth,
-          RES,
-          cfg_species$window_m,
-          templates,
-          file.path(landscape_dir, 'species', cfg_species$source),
-          margin = template_margin
-        ),
-        list(
-          GRIDS = grids,
-          ASOF = rel$asof,
-          SPECIES = sort(unique(rows$class)),
-          RES = sort(unique(rows$resolution))
-        )
-      ),
+      build_call,
       pattern = quote(map(species_years)),
       format = 'file'
     )

@@ -192,6 +192,9 @@ test_that('targets_harvest: CanLaD by default, with its targets unchanged', {
     c('harvest_bc_blocks', 'harvest_bc_years', 'harvest_bc_parts', 'harvest_history')
   )
   expect_error(targets_harvest(built, need_history = TRUE, source = 'nope'))
+  # harvest classes are built with the species layers, not here
+  hc <- data.table::data.table(build = 'harvest_class_cell', class = 'regen')
+  expect_equal(targets_harvest(hc), list())
 })
 
 test_that('cfg_harvest leaves out the harvest source and BC cutblock settings', {
