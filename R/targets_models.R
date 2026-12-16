@@ -26,7 +26,10 @@
 #'     reads the fit only if it was made from the current table ([read_cluster_fit()]);
 #'   - `model_coefs_<name>` and `model_coefs_<name>_files`: coefficient tables
 #'     ([model_coefficients()]) saved as CSV with the table's log and the
-#'     model's season table ([model_season_table()]).
+#'     model's season table ([model_season_table()]);
+#'   - `model_fill_<name>_file`: what the model tables fill where a covariate is
+#'     missing ([model_fill_table()]), saved as outputs/<project>/models/<name>_fill.csv
+#'     for code that maps the model.
 #'   Shared by all models: `cfg_model` (groups, distance cap), `season_table`
 #'   (the season table, [read_seasons()]),
 #'   `animal_codes` and `animal_codes_file` (the confidential table linking
@@ -171,6 +174,19 @@ targets_models <- function(cfg) {
               SEASONS = seasons_nm,
               CFG = cfg_nm
             )
+          ),
+          format = 'file'
+        ),
+        # a target of its own, so adding it reruns none of the targets above
+        tar_target_raw(
+          paste0('model_fill_', nm, '_file'),
+          substitute(
+            write_model_fill(
+              model_fill_table(CFG$formula, CFG$na_fill, layer_index),
+              NM,
+              model_dir
+            ),
+            list(CFG = cfg_nm, NM = nm)
           ),
           format = 'file'
         )

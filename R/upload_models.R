@@ -15,7 +15,9 @@
 #'       the glmmTMB fit (target `model_fit_<name>`)}
 #'     \item{<project>_model_<name>.zip}{the coefficient tables as CSV
 #'       (`<name>_fixed.csv`, `_random.csv`, `_by_group.csv`, `_data_log.csv`)
-#'       and the model's season table (`_seasons.csv`, [model_season_table()])}
+#'       and the model's season table (`_seasons.csv`, [model_season_table()]);
+#'       once built, also its fill rules (`_fill.csv`, [model_fill_table()]), for
+#'       code that maps the model}
 #'   }
 #'   A file of the same name already in the folder is replaced in place, so
 #'   its link stays the same. The folder may be shared widely (e.g. with
@@ -59,6 +61,7 @@ upload_models <- function(project = NULL, models = NULL, force = FALSE, config_d
 
   fit_nm <- paste0('model_fit_', models)
   coefs_nm <- paste0('model_coefs_', models, '_files')
+  fill_nm <- paste0('model_fill_', models, '_file')
   # the model's settings, seasons, table, fit and tables, and what all models share;
   # not the steps before the model tables (shortcut), which can look out of date
   # on a computer that cannot download the locations
@@ -68,14 +71,15 @@ upload_models <- function(project = NULL, models = NULL, force = FALSE, config_d
     paste0(c('cfg_model_', 'seasons_', 'model_data_'), rep(models, each = 3)),
     fit_nm,
     paste0('model_coefs_', models),
-    coefs_nm
+    coefs_nm,
+    fill_nm
   )
   stale <- outdated_targets(ctx, check)
   if (length(stale)) {
     stop('Not up to date (run the pipeline first): ', paste(stale, collapse = ', '), call. = FALSE)
   }
   meta <- targets::tar_meta(
-    names = targets::any_of(c(fit_nm, coefs_nm)),
+    names = targets::any_of(c(fit_nm, coefs_nm, fill_nm)),
     fields = 'data',
     store = ctx$store
   )
@@ -107,7 +111,11 @@ upload_models <- function(project = NULL, models = NULL, force = FALSE, config_d
     check_fit_shareable(fit, m)
     zips <- write_model_zips(
       fit,
-      targets::tar_read_raw(coefs_nm[i], store = ctx$store),
+      c(
+        targets::tar_read_raw(coefs_nm[i], store = ctx$store),
+        # the fill rules, if built (a store from before they were added has none)
+        if (fill_nm[i] %in% names(hash)) targets::tar_read_raw(fill_nm[i], store = ctx$store)
+      ),
       m,
       project,
       dir

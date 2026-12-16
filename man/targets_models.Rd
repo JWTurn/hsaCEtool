@@ -35,7 +35,10 @@ outputs/\if{html}{\out{<project>}}/models/hpc/ (\code{\link[=cluster_fit_files]{
 reads the fit only if it was made from the current table (\code{\link[=read_cluster_fit]{read_cluster_fit()}});
 \item \verb{model_coefs_<name>} and \verb{model_coefs_<name>_files}: coefficient tables
 (\code{\link[=model_coefficients]{model_coefficients()}}) saved as CSV with the table's log and the
-model's season table (\code{\link[=model_season_table]{model_season_table()}}).
+model's season table (\code{\link[=model_season_table]{model_season_table()}});
+\item \verb{model_fill_<name>_file}: what the model tables fill where a covariate is
+missing (\code{\link[=model_fill_table]{model_fill_table()}}), saved as outputs/\if{html}{\out{<project>}}/models/\if{html}{\out{<name>}}_fill.csv
+for code that maps the model.
 Shared by all models: \code{cfg_model} (groups, distance cap), \code{season_table}
 (the season table, \code{\link[=read_seasons]{read_seasons()}}),
 \code{animal_codes} and \code{animal_codes_file} (the confidential table linking
