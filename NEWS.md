@@ -1,5 +1,12 @@
 # hsaCEtool 0.0.0.9000
 
+- `upload_models()` sends only the zips that changed: the fit zip when the fit changed, the
+  coefficient zip when its tables or fill rules changed. A model whose fit is unchanged is no
+  longer read or zipped again (a fit can be several GB), and its fit zip on Drive keeps its
+  link. The upload record now keeps the fill rules' fingerprint (`fill_hash`), so a change to
+  them alone is sent too; a record from before has it blank, so the next call sends each
+  model's coefficient zip once, with its fill rules (no `force = TRUE` needed).
+
 - Fill rules for maps: each fitted model gets a target `model_fill_<name>_file`, writing
   `<name>_fill.csv` (`model_fill_table()`): what the model tables fill where a covariate is
   missing, in the order they fill it. Time since disturbance gets its layer's `ts_nodata`

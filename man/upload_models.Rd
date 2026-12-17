@@ -14,14 +14,15 @@ upload_models(project = NULL, models = NULL, force = FALSE, config_dir = NULL)
 \item{models}{character. Models to upload; \code{NULL} (default) = those with
 \code{upload: true} in \verb{model: models:}.}
 
-\item{force}{logical. Upload even models unchanged since their last upload.}
+\item{force}{logical. Upload both zips of every model, changed or not.}
 
 \item{config_dir}{character or \code{NULL}. Folder of the settings; \code{NULL}
 (default) = \verb{config/} beside the targets project's script (\verb{_targets.R}).}
 }
 \value{
-data.table, one row per model: \code{model}, \code{action} (uploaded or
-skipped), and the Drive IDs of the two zips.
+data.table, one row per model: \code{model}, \code{action} (\code{uploaded} for both
+zips, \verb{uploaded fit} or \verb{uploaded coefs} for one, or \code{skipped}), and the
+Drive IDs of the two zips.
 }
 \description{
 For each model, writes two zips in \verb{outputs/<project>/upload/}
@@ -42,12 +43,13 @@ model must be fitted and up to date (its settings, seasons, table, fit
 and coefficient tables), and each fit's data is checked for
 positions, times and animal IDs that are not codes.
 
-A model is skipped if it is unchanged since its last upload (same fit
-and tables, by their targets fingerprints), as recorded in
-\verb{outputs/<project>/upload/uploaded_models.csv}. Each model is recorded as
-soon as both its zips are up, so a call stopped part way (e.g. by a lost
-connection) can simply be run again. Uses the Google login of
-\code{run: google_email}.
+Only the zips that changed since the last upload are sent (by the targets
+fingerprints of the fit, the coefficient tables and the fill rules), as
+recorded in \verb{outputs/<project>/upload/uploaded_models.csv}: the fit zip
+when the fit changed, the coefficient zip when its tables or fill rules
+changed. A model with neither is skipped. Each model is recorded as soon as
+its zips are up, so a call stopped part way (e.g. by a lost connection) can
+simply be run again. Uses the Google login of \code{run: google_email}.
 }
 \details{
 The settings and the targets store are found as in \code{\link[=write_premade]{write_premade()}}.

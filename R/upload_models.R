@@ -26,19 +26,21 @@
 #'   and coefficient tables), and each fit's data is checked for
 #'   positions, times and animal IDs that are not codes.
 #'
-#'   A model is skipped if it is unchanged since its last upload (same fit
-#'   and tables, by their targets fingerprints), as recorded in
-#'   `outputs/<project>/upload/uploaded_models.csv`. Each model is recorded as
-#'   soon as both its zips are up, so a call stopped part way (e.g. by a lost
-#'   connection) can simply be run again. Uses the Google login of
-#'   `run: google_email`.
+#'   Only the zips that changed since the last upload are sent (by the targets
+#'   fingerprints of the fit, the coefficient tables and the fill rules), as
+#'   recorded in `outputs/<project>/upload/uploaded_models.csv`: the fit zip
+#'   when the fit changed, the coefficient zip when its tables or fill rules
+#'   changed. A model with neither is skipped. Each model is recorded as soon as
+#'   its zips are up, so a call stopped part way (e.g. by a lost connection) can
+#'   simply be run again. Uses the Google login of `run: google_email`.
 #' @inheritParams write_premade
 #' @details The settings and the targets store are found as in [write_premade()].
 #' @param models character. Models to upload; `NULL` (default) = those with
 #'   `upload: true` in `model: models:`.
-#' @param force logical. Upload even models unchanged since their last upload.
-#' @return data.table, one row per model: `model`, `action` (uploaded or
-#'   skipped), and the Drive IDs of the two zips.
+#' @param force logical. Upload both zips of every model, changed or not.
+#' @return data.table, one row per model: `model`, `action` (`uploaded` for both
+#'   zips, `uploaded fit` or `uploaded coefs` for one, or `skipped`), and the
+#'   Drive IDs of the two zips.
 #' @author Julie W. Turner
 #' @export
 upload_models <- function(project = NULL, models = NULL, force = FALSE, config_dir = NULL) {
@@ -95,9 +97,16 @@ upload_models <- function(project = NULL, models = NULL, force = FALSE, config_d
   out <- list()
   for (i in seq_along(models)) {
     m <- models[i]
-    h <- c(fit = hash[[fit_nm[i]]], coefs = hash[[coefs_nm[i]]])
-    if (!force && !needs_upload(record, m, h)) {
-      prev <- record[model == m]
+    # the fill rules, if built (a store from before they were added has none)
+    has_fill <- fill_nm[i] %in% names(hash)
+    h <- c(
+      fit = hash[[fit_nm[i]]],
+      coefs = hash[[coefs_nm[i]]],
+      fill = if (has_fill) hash[[fill_nm[i]]] else ''
+    )
+    prev <- record[model == m]
+    send <- zips_to_upload(record, m, h, force)
+    if (!length(send)) {
       out[[m]] <- data.table::data.table(
         model = m,
         action = 'skipped',
@@ -107,40 +116,47 @@ upload_models <- function(project = NULL, models = NULL, force = FALSE, config_d
       message(m, ': unchanged since its last upload, skipped')
       next
     }
-    fit <- targets::tar_read_raw(fit_nm[i], store = ctx$store)
-    check_fit_shareable(fit, m)
+    # the fit is read (and checked) only if its zip is sent: it can be several GB
+    fit <- if ('fit' %in% send) targets::tar_read_raw(fit_nm[i], store = ctx$store)
+    if (!is.null(fit)) {
+      check_fit_shareable(fit, m)
+    }
     zips <- write_model_zips(
       fit,
       c(
         targets::tar_read_raw(coefs_nm[i], store = ctx$store),
-        # the fill rules, if built (a store from before they were added has none)
-        if (fill_nm[i] %in% names(hash)) targets::tar_read_raw(fill_nm[i], store = ctx$store)
+        if (has_fill) targets::tar_read_raw(fill_nm[i], store = ctx$store)
       ),
       m,
       project,
-      dir
+      dir,
+      send
     )
     rm(fit)
     gc()
-    # checked shareable above, so the folder need not be restricted
+    # the fit was checked shareable above, so the folder need not be restricted
     up <- upload_to_drive(zips, folder, NULL)
+    ids <- stats::setNames(up$id, names(zips))
     row <- data.table::data.table(
       model = m,
       fit_hash = h[['fit']],
       coefs_hash = h[['coefs']],
-      fit_id = up$id[1],
-      coefs_id = up$id[2],
+      fill_hash = h[['fill']],
+      # a zip not sent keeps its file, and its link, from the last upload
+      fit_id = if ('fit' %in% send) ids[['fit']] else prev$fit_id,
+      coefs_id = if ('coefs' %in% send) ids[['coefs']] else prev$coefs_id,
       uploaded = format(Sys.time(), '%Y-%m-%d %H:%M:%S %Z')
     )
     record <- rbind(record[model != m], row)
     data.table::fwrite(record, record_file)
+    action <- if (length(send) == 2) 'uploaded' else paste('uploaded', send)
     out[[m]] <- data.table::data.table(
       model = m,
-      action = 'uploaded',
-      fit_id = up$id[1],
-      coefs_id = up$id[2]
+      action = action,
+      fit_id = row$fit_id,
+      coefs_id = row$coefs_id
     )
-    message(m, ': uploaded')
+    message(m, ': ', action)
   }
   data.table::rbindlist(out)
 }
@@ -203,53 +219,80 @@ check_fit_shareable <- function(fit, name) {
 }
 
 #' @title Zip a model's fit and coefficient tables
-#' @param fit glmmTMB fit.
-#' @param coef_files character. The coefficient CSVs ([write_model_coefficients()]).
+#' @param fit glmmTMB fit; may be NULL if `which` leaves out `fit`.
+#' @param coef_files character. The coefficient CSVs ([write_model_coefficients()]),
+#'   and the fill rules if built.
 #' @param name character. The model's name.
 #' @param project character. Project name, for the file names.
 #' @param dir character. Folder to write the zips to.
-#' @return character. The two zips: fit, then coefficient tables.
+#' @param which character. The zips to write: `fit`, `coefs` or both.
+#' @return named character. The zips written (`fit`, then `coefs`).
 #' @keywords internal
 #' @noRd
-write_model_zips <- function(fit, coef_files, name, project, dir) {
-  tmp <- tempfile()
-  reproducible::checkPath(tmp, create = TRUE)
-  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
-  rds <- file.path(tmp, paste0(project, '_model_fit_', name, '.rds'))
-  saveRDS(fit, rds)
+write_model_zips <- function(fit, coef_files, name, project, dir, which = c('fit', 'coefs')) {
   reproducible::checkPath(dir, create = TRUE)
-  zips <- file.path(dir, paste0(project, c('_model_fit_', '_model_'), name, '.zip'))
+  zips <- stats::setNames(
+    file.path(dir, paste0(project, c('_model_fit_', '_model_'), name, '.zip')),
+    c('fit', 'coefs')
+  )
+  zips <- zips[names(zips) %in% which]
   for (z in zips) {
     if (file.exists(z)) file.remove(z)
   }
-  utils::zip(zips[1], rds, flags = '-jq')
-  utils::zip(zips[2], coef_files, flags = '-jq')
+  if ('fit' %in% names(zips)) {
+    tmp <- tempfile()
+    reproducible::checkPath(tmp, create = TRUE)
+    on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+    rds <- file.path(tmp, paste0(project, '_model_fit_', name, '.rds'))
+    saveRDS(fit, rds)
+    utils::zip(zips[['fit']], rds, flags = '-jq')
+  }
+  if ('coefs' %in% names(zips)) {
+    utils::zip(zips[['coefs']], coef_files, flags = '-jq')
+  }
   zips
 }
 
 #' @title Read the record of uploaded models
+#' @description A record from before `fill_hash` was kept gets it blank, so the
+#'   coefficient zip of a model with fill rules is sent again once, with them.
 #' @param file character. `outputs/<project>/upload/uploaded_models.csv`.
 #' @return data.table (empty if there is no record yet).
 #' @keywords internal
 #' @noRd
 read_upload_record <- function(file) {
-  cols <- c('model', 'fit_hash', 'coefs_hash', 'fit_id', 'coefs_id', 'uploaded')
+  cols <- c('model', 'fit_hash', 'coefs_hash', 'fill_hash', 'fit_id', 'coefs_id', 'uploaded')
   if (!file.exists(file)) {
     return(data.table::setDT(stats::setNames(rep(list(character()), length(cols)), cols)))
   }
-  data.table::fread(file, colClasses = 'character')[, cols, with = FALSE]
+  rec <- data.table::fread(file, colClasses = 'character')
+  if (!'fill_hash' %in% names(rec)) {
+    rec[, fill_hash := '']
+  }
+  rec[is.na(fill_hash), fill_hash := '']
+  rec[, cols, with = FALSE]
 }
 
-#' @title Has a model changed since its last upload?
+#' @title Which of a model's zips changed since its last upload?
+#' @description The fit zip changes with the fit; the coefficient zip with the
+#'   coefficient tables or the fill rules.
 #' @param record data.table from `read_upload_record()`.
 #' @param name character. The model's name.
-#' @param hash character. Named `fit` and `coefs`: the targets fingerprints now.
-#' @return logical. `TRUE` if never uploaded or either fingerprint differs.
+#' @param hash character. Named `fit`, `coefs` and `fill`: the targets
+#'   fingerprints now (`fill` blank if the fill rules are not built).
+#' @param force logical. Both zips, changed or not.
+#' @return character. `fit` and/or `coefs`; both if never uploaded, none if
+#'   nothing changed.
 #' @keywords internal
 #' @noRd
-needs_upload <- function(record, name, hash) {
+zips_to_upload <- function(record, name, hash, force = FALSE) {
   prev <- record[record$model == name]
-  nrow(prev) == 0 ||
-    !identical(prev$fit_hash[1], hash[['fit']]) ||
-    !identical(prev$coefs_hash[1], hash[['coefs']])
+  if (force || nrow(prev) == 0) {
+    return(c('fit', 'coefs'))
+  }
+  c('fit', 'coefs')[c(
+    !identical(prev$fit_hash[1], hash[['fit']]),
+    !identical(prev$coefs_hash[1], hash[['coefs']]) ||
+      !identical(prev$fill_hash[1], hash[['fill']])
+  )]
 }
