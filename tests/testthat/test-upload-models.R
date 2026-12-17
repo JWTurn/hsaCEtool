@@ -39,17 +39,59 @@ test_that('a model is zipped as its fit and its coefficient tables', {
     'TEST',
     file.path(dir, 'up')
   )
+  expect_equal(names(zips), c('fit', 'coefs'))
   expect_equal(basename(zips), c('TEST_model_fit_m.zip', 'TEST_model_m.zip'))
-  expect_equal(utils::unzip(zips[1], list = TRUE)$Name, 'TEST_model_fit_m.rds')
-  expect_setequal(utils::unzip(zips[2], list = TRUE)$Name, basename(csv))
+  expect_equal(utils::unzip(zips[['fit']], list = TRUE)$Name, 'TEST_model_fit_m.rds')
+  expect_setequal(utils::unzip(zips[['coefs']], list = TRUE)$Name, basename(csv))
 })
 
-test_that('models unchanged since their last upload are skipped', {
+test_that('only the coefficient zip is written when the fit is not sent', {
+  dir <- withr::local_tempdir()
+  csv <- file.path(dir, c('m_fixed.csv', 'm_fill.csv'))
+  for (f in csv) {
+    writeLines('a,b', f)
+  }
+  zips <- write_model_zips(NULL, csv, 'm', 'TEST', file.path(dir, 'up'), 'coefs')
+  expect_equal(names(zips), 'coefs')
+  expect_false(file.exists(file.path(dir, 'up', 'TEST_model_fit_m.zip')))
+  expect_setequal(utils::unzip(zips[['coefs']], list = TRUE)$Name, basename(csv))
+})
+
+test_that('only the zips that changed since the last upload are sent', {
   dir <- withr::local_tempdir()
   file <- file.path(dir, 'uploaded_models.csv')
   rec <- read_upload_record(file)
   expect_equal(nrow(rec), 0)
-  expect_true(needs_upload(rec, 'm', c(fit = 'f1', coefs = 'c1')))
+  h <- c(fit = 'f1', coefs = 'c1', fill = 'l1')
+  expect_equal(zips_to_upload(rec, 'm', h), c('fit', 'coefs'))
+  data.table::fwrite(
+    data.table(
+      model = 'm',
+      fit_hash = 'f1',
+      coefs_hash = 'c1',
+      fill_hash = 'l1',
+      fit_id = 'x',
+      coefs_id = 'y',
+      uploaded = '2026-11-06'
+    ),
+    file
+  )
+  rec <- read_upload_record(file)
+  expect_equal(zips_to_upload(rec, 'm', h), character())
+  expect_equal(zips_to_upload(rec, 'm', h, force = TRUE), c('fit', 'coefs'))
+  expect_equal(zips_to_upload(rec, 'm', c(fit = 'f2', coefs = 'c1', fill = 'l1')), 'fit')
+  expect_equal(zips_to_upload(rec, 'm', c(fit = 'f1', coefs = 'c2', fill = 'l1')), 'coefs')
+  expect_equal(zips_to_upload(rec, 'm', c(fit = 'f1', coefs = 'c1', fill = 'l2')), 'coefs')
+  expect_equal(
+    zips_to_upload(rec, 'm', c(fit = 'f2', coefs = 'c2', fill = 'l1')),
+    c('fit', 'coefs')
+  )
+  expect_equal(zips_to_upload(rec, 'other', h), c('fit', 'coefs'))
+})
+
+test_that('a record from before fill rules sends the coefficient zip once', {
+  dir <- withr::local_tempdir()
+  file <- file.path(dir, 'uploaded_models.csv')
   data.table::fwrite(
     data.table(
       model = 'm',
@@ -62,8 +104,8 @@ test_that('models unchanged since their last upload are skipped', {
     file
   )
   rec <- read_upload_record(file)
-  expect_false(needs_upload(rec, 'm', c(fit = 'f1', coefs = 'c1')))
-  expect_true(needs_upload(rec, 'm', c(fit = 'f2', coefs = 'c1')))
-  expect_true(needs_upload(rec, 'm', c(fit = 'f1', coefs = 'c2')))
-  expect_true(needs_upload(rec, 'other', c(fit = 'f1', coefs = 'c1')))
+  expect_equal(rec$fill_hash, '')
+  expect_equal(zips_to_upload(rec, 'm', c(fit = 'f1', coefs = 'c1', fill = 'l1')), 'coefs')
+  # a model with no fill rules built is unchanged
+  expect_equal(zips_to_upload(rec, 'm', c(fit = 'f1', coefs = 'c1', fill = '')), character())
 })
