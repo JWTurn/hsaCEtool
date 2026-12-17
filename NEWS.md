@@ -1,5 +1,15 @@
 # hsaCEtool 0.0.0.9000
 
+- Fill rules for maps: each fitted model gets a target `model_fill_<name>_file`, writing
+  `<name>_fill.csv` (`model_fill_table()`): what the model tables fill where a covariate is
+  missing, in the order they fill it. Time since disturbance gets its layer's `ts_nodata`
+  where there was none (e.g. 200 for "no fire"), and `na_fill` covariates their value and
+  their 0/1 `_na` column. The layer stacks for maps leave those cells missing, so code that
+  maps a model (caribou_SSUD) can now fill them as the fit did (caribou_SSUD issue #31).
+  `upload_models()` adds the file to the model's coefficient zip once it is built. Other
+  projects: one new small target per model, nothing else reruns. A model already uploaded
+  and unchanged is skipped as before, so its zip gets the file only with `force = TRUE`.
+
 - Harvest classes (layer-table builds `harvest_class`, `harvest_class_cell`): the share of
   cells that were harvested and are still regenerating (class `regen`) or have regrown
   (`regrown`), going by each cell's last harvest, whatever came after it (a cut burned since
