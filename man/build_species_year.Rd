@@ -18,7 +18,8 @@ build_species_year(
   out_dir,
   margin = NULL,
   harvest_classes = character(),
-  harvest_ages = character()
+  harvest_ages = character(),
+  stand_values = character()
 )
 }
 \arguments{
@@ -57,6 +58,8 @@ the events' cell numbers refer to (NULL: the finest template).}
 
 \item{harvest_ages}{character. Harvest classes (as above) whose mean years since harvest to
 build, or none.}
+
+\item{stand_values}{character. Any of "treed", "broadleaf_regrown" (see above), or none.}
 }
 \value{
 character. Files written.
@@ -80,12 +83,20 @@ whatever came after it; \code{regen_last} and \code{regrown_last} count only cel
 of any kind is a harvest (a cut burned since is left out), as the species layers do. With
 \code{harvest_ages}, also writes \verb{harvest_class_age_cell_<class>} and
 \verb{harvest_class_age_<class>}: the mean years since harvest of that class's cells, over the
-same cell or window (missing where the class has no cells). Also writes
+same cell or window (missing where the class has no cells). With \code{stand_values}, also
+writes \verb{stand_share_cell_<value>} and \verb{stand_share_<value>} the same way: \code{treed}, the
+share of the cells with VRI that are standing treed forest (every species, modelled or
+not; regenerating cells count 0), the total the species shares are part of; and
+\code{broadleaf_regrown}, the mean broadleaf share of the stand (crosswalk type "Deciduous")
+in the cells with VRI that have regrown after their last harvest (class \code{regrown};
+missing where there are none). Also writes
 \verb{species_summary_<year>.csv}: how many 30 m cells
 took each release, were regenerating (by type) or standing after an event, had no VRI
 polygon, and the cells where a release "as of" the very year of the next event would
 have been used had that release been allowed (\verb{edge_*}): how many, how many of those
-would get other values, and the mean share of the stand that would change.
+would get other values, and the mean share of the stand that would change; with
+\code{broadleaf_regrown}, also the regrown cells with VRI and the mean share of their stands
+in codes with no type (counted neither broadleaf nor not).
 }
 \author{
 Julie W. Turner

@@ -312,6 +312,89 @@ test_that('harvest classes: a cut burned since, and mean years since harvest', {
   expect_equal(s$regrown_harvest, 0)
 })
 
+test_that('stand values: standing treed share and broadleaf share of regrown cuts', {
+  dir <- withr::local_tempdir()
+  k <- species_case(dir)
+  out <- file.path(dir, 'out')
+  # the regrown cut (column 8, cut 2000) is 60% subalpine fir and 40% red alder in 2024
+  tab <- nanoparquet::read_parquet(k$grids[[2]][2])
+  tab$SPECIES_CD_2[tab$FEATURE_ID == 108] <- 'DR'
+  nanoparquet::write_parquet(tab, k$grids[[2]][2])
+  typed <- file.path(dir, 'crosswalk_typed.csv')
+  xw <- data.table::fread(k$crosswalk)
+  xw[, type := c('Conifer', 'Conifer', 'Conifer', 'Conifer', 'Conifer', 'Conifer', 'Deciduous')]
+  data.table::fwrite(xw, typed)
+  build <- function(crosswalk, sv = c('broadleaf_regrown', 'treed')) {
+    build_species_year(
+      k$grids,
+      c(2015L, 2024L),
+      2021L,
+      k$events,
+      crosswalk,
+      c('Pice_spp', 'Abie_las'),
+      regrowth_test,
+      c(30, 60),
+      list('30' = 30),
+      k$tf$templates,
+      out,
+      margin = k$tf$margin,
+      stand_values = sv
+    )
+  }
+  row1 <- function(f) {
+    v <- terra::values(terra::rast(file.path(out, f)))[1:8, 1]
+    v[is.nan(v)] <- NA
+    v
+  }
+  f <- build(typed)
+  expect_true(file.path(out, 'stand_share_treed_30m_2021.tif') %in% f)
+  expect_true(file.path(out, 'stand_share_cell_broadleaf_regrown_60m_2021.tif') %in% f)
+  # treed: regenerating and non-treed cells 0, no VRI missing, the regrown cut treed
+  expect_equal(
+    row1('stand_share_cell_treed_30m_2021.tif'),
+    c(1, 0, 0, 1, 0, NA, 1, 1)
+  )
+  # the species shares are part of the treed share
+  sp <- row1('species_share_cell_Abie_las_30m_2021.tif') +
+    row1('species_share_cell_Pice_spp_30m_2021.tif')
+  expect_true(all(sp <= row1('stand_share_cell_treed_30m_2021.tif') + 1e-6, na.rm = TRUE))
+  # broadleaf: only in the regrown cut; missing elsewhere
+  expect_equal(
+    row1('stand_share_cell_broadleaf_regrown_30m_2021.tif'),
+    c(NA, NA, NA, NA, NA, NA, NA, 0.4)
+  )
+  b60 <- terra::values(terra::rast(file.path(
+    out,
+    'stand_share_cell_broadleaf_regrown_60m_2021.tif'
+  )))[, 1]
+  b60[is.nan(b60)] <- NA
+  expect_equal(b60, c(NA, NA, NA, 0.4))
+  s <- data.table::fread(file.path(out, 'species_summary_2021.csv'))
+  expect_equal(s$regrown_vri, 2)
+  expect_equal(s$regrown_untyped_mean, 0)
+  # with no types, nothing is broadleaf and the whole regrown stand is untyped
+  build(k$crosswalk)
+  expect_equal(row1('stand_share_cell_broadleaf_regrown_30m_2021.tif')[8], 0)
+  expect_equal(
+    data.table::fread(file.path(out, 'species_summary_2021.csv'))$regrown_untyped_mean,
+    1
+  )
+  # the species layers are the same with or without stand values
+  sp_with <- terra::values(terra::rast(file.path(out, 'species_share_cell_Abie_las_30m_2021.tif')))
+  f0 <- build(k$crosswalk, character())
+  expect_false(any(grepl('stand_share', f0)))
+  expect_equal(
+    terra::values(terra::rast(file.path(out, 'species_share_cell_Abie_las_30m_2021.tif'))),
+    sp_with
+  )
+  expect_error(build(typed, 'conifer'), 'must be among broadleaf_regrown, treed')
+  # polygon values: treed counts every code, broadleaf the "Deciduous" ones
+  pv <- vri_polygon_values(tab, read_species_crosswalk(typed), 'Abie_las')
+  i <- which(tab$FEATURE_ID == 108)
+  expect_equal(unname(pv$stand[i, ]), c(1, 0.4, 0))
+  expect_equal(unname(pv$stand[tab$FEATURE_ID == 105, ]), c(0, 0, 0)) # non-treed
+})
+
 test_that('photo_keep_types limits the standing-forest rule to some event types', {
   dir <- withr::local_tempdir()
   k <- species_case(dir)
@@ -403,7 +486,10 @@ test_that('vri_polygon_values splits a code by BEC zone and drops unmodelled cod
   expect_error(vri_polygon_values(tab, xw, 'Abie_las'), 'no row .* H \\(BWBSMW\\)')
   tab$SPECIES_CD_1[1] <- 'ZZ'
   expect_error(vri_polygon_values(tab, xw, 'Abie_las'), 'lacks these VRI codes: ZZ')
-  xw2 <- rbind(xw, data.table::data.table(code = 'H', model_species = 'Tsug_het', bec_zone = 'MH'))
+  xw2 <- rbind(
+    xw,
+    data.table::data.table(code = 'H', model_species = 'Tsug_het', bec_zone = 'MH', type = NA)
+  )
   tab$BEC_SUBZONE[2] <- NA
   tab$SPECIES_CD_1[1] <- 'BL'
   expect_error(vri_polygon_values(tab, xw2, 'Abie_las'), 'more than one row for: H \\(MH\\)')
@@ -501,6 +587,27 @@ test_that('targets_species: none without species rows; settings, events and laye
   expect_match(
     paste(cmd('layer_files_regrown_cell'), collapse = ''),
     '"harvest_class_cell_regrown"',
+    fixed = TRUE
+  ) # stand rows: built in the same pass, only with species rows
+  st <- data.table::data.table(
+    name = c('treed', 'bl_regrown_cell'),
+    build = c('stand_share', 'stand_share_cell'),
+    class = c('treed', 'broadleaf_regrown'),
+    resolution = c(240, 30),
+    first_year = 2017L,
+    last_year = 2022L,
+    yearly = TRUE
+  )
+  expect_equal(targets_species(st, cfg), list())
+  t <- targets_species(rbind(built, st), cfg)
+  expect_match(
+    paste(cmd('species_files'), collapse = ''),
+    'stand_values = c\\("broadleaf_regrown", +"treed" *\\)'
+  )
+  expect_match(paste(cmd('layer_files_treed'), collapse = ''), '"stand_share_treed"', fixed = TRUE)
+  expect_match(
+    paste(cmd('layer_files_bl_regrown_cell'), collapse = ''),
+    '"stand_share_cell_broadleaf_regrown"',
     fixed = TRUE
   )
 })

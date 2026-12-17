@@ -10,7 +10,7 @@ read_species_crosswalk(file)
 \item{file}{character. The CSV.}
 }
 \value{
-data.table with \code{code} (upper case), \code{model_species} and \code{bec_zone}.
+data.table with \code{code} (upper case), \code{model_species}, \code{bec_zone} and \code{type}.
 }
 \description{
 Reads a CSV matching BC species codes (as in VRI's \verb{SPECIES_CD_*}) to model
@@ -18,7 +18,8 @@ species. Columns: \code{code} and \code{model_species}; optional \code{source} (
 kept) and \code{bec_zone} (where the row applies, separated by \verb{;}: BEC zones, e.g. \code{ICH}, or
 zones with subzone, e.g. \code{ESSFwc}; blank: everywhere), so one code can go to different
 model species by zone or subzone (e.g. "H" to western or mountain hemlock). A blank
-\code{model_species} means the code is known but not modelled.
+\code{model_species} means the code is known but not modelled. Optional \code{type}: "Deciduous"
+marks broadleaf codes (for the broadleaf share of regrown cuts); blank: not known.
 }
 \author{
 Julie W. Turner

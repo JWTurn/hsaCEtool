@@ -621,7 +621,8 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
 #'   `species_crown`, `species_crown_cell`; `class` = model species), and optionally harvest
 #'   class rows (`harvest_class`, `harvest_class_cell`, and their mean years since harvest
 #'   `harvest_class_age`, `harvest_class_age_cell`; `class` = regen, regrown, regen_last or
-#'   regrown_last), built in
+#'   regrown_last), and stand rows (`stand_share`, `stand_share_cell`; `class` = treed or
+#'   broadleaf_regrown), built in
 #'   the same pass: the settings
 #'   (`cfg_species`), the species crosswalk file, then (with [targets_events()]'s
 #'   `cfg_regrowth` and `disturb_events`) one target per year building every species, value and resolution asked for (see
@@ -632,12 +633,17 @@ targets_events_fire <- function(scfg, web_cue = tar_cue()) {
 #' @keywords internal
 #' @noRd
 targets_species <- function(built, cfg) {
-  rows <- built[startsWith(build, 'species_') | startsWith(build, 'harvest_class')]
+  rows <- built[
+    startsWith(build, 'species_') |
+      startsWith(build, 'harvest_class') |
+      startsWith(build, 'stand_share')
+  ]
   if (!any(startsWith(rows$build, 'species_'))) {
     return(list())
   }
   hc <- sort(unique(rows[build %in% c('harvest_class', 'harvest_class_cell')]$class))
   ha <- sort(unique(rows[startsWith(build, 'harvest_class_age')]$class))
+  sv <- sort(unique(rows[startsWith(build, 'stand_share')]$class))
   rel <- vri_releases(cfg$landscape$species$vri)
   grids <- as.call(c(quote(list), purrr::map(paste0('vri_grid_', rel$year), as.symbol)))
   build_call <- substitute(
@@ -668,6 +674,9 @@ targets_species <- function(built, cfg) {
   }
   if (length(ha)) {
     build_call$harvest_ages <- ha
+  }
+  if (length(sv)) {
+    build_call$stand_values <- sv
   }
   out <- list(
     tar_target(cfg_species, cfg$landscape$species[c('source', 'window_m')]),

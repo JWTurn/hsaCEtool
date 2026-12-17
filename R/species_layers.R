@@ -93,9 +93,10 @@ photo_keep_types <- function(regrowth) {
 #'   kept) and `bec_zone` (where the row applies, separated by `;`: BEC zones, e.g. `ICH`, or
 #'   zones with subzone, e.g. `ESSFwc`; blank: everywhere), so one code can go to different
 #'   model species by zone or subzone (e.g. "H" to western or mountain hemlock). A blank
-#'   `model_species` means the code is known but not modelled.
+#'   `model_species` means the code is known but not modelled. Optional `type`: "Deciduous"
+#'   marks broadleaf codes (for the broadleaf share of regrown cuts); blank: not known.
 #' @param file character. The CSV.
-#' @return data.table with `code` (upper case), `model_species` and `bec_zone`.
+#' @return data.table with `code` (upper case), `model_species`, `bec_zone` and `type`.
 #' @author Julie W. Turner
 #' @export
 read_species_crosswalk <- function(file) {
@@ -114,6 +115,9 @@ read_species_crosswalk <- function(file) {
   if (!'bec_zone' %in% names(xw)) {
     xw[, bec_zone := NA_character_]
   }
+  if (!'type' %in% names(xw)) {
+    xw[, type := NA_character_]
+  }
   blank <- function(x) {
     x <- trimws(x)
     x[!is.na(x) & !nzchar(x)] <- NA_character_
@@ -122,7 +126,8 @@ read_species_crosswalk <- function(file) {
   xw <- xw[, .(
     code = toupper(trimws(code)),
     model_species = blank(model_species),
-    bec_zone = blank(bec_zone)
+    bec_zone = blank(bec_zone),
+    type = blank(type)
   )]
   xw[]
 }
@@ -138,8 +143,11 @@ read_species_crosswalk <- function(file) {
 #' @param species character. Model species to keep.
 #' @return list: `FEATURE_ID`; `values`, a matrix with one column per species for the share
 #'   then one per species for the crown cover (0-1; 0 in non-treed polygons; crown missing
-#'   where a treed polygon has no crown closure); `ref_year` (photo year) and `origin` (the
-#'   year the stand started: projection year minus age).
+#'   where a treed polygon has no crown closure); `stand`, a matrix with columns `treed` (the
+#'   share of the stand in any species, modelled or not: 1 in most treed polygons),
+#'   `broadleaf` (in codes of crosswalk type "Deciduous") and `untyped` (in codes with no
+#'   type), 0 in non-treed polygons; `ref_year` (photo year) and `origin` (the year the stand
+#'   started: projection year minus age).
 #' @keywords internal
 #' @noRd
 vri_polygon_values <- function(tab, crosswalk, species) {
@@ -196,6 +204,22 @@ vri_polygon_values <- function(tab, crosswalk, species) {
       call. = FALSE
     )
   }
+  # the whole stand, every code: its treed, broadleaf and untyped shares
+  stand <- matrix(
+    0,
+    nrow(tab),
+    3,
+    dimnames = list(NULL, c('treed', 'broadleaf', 'untyped'))
+  )
+  st <- m[,
+    .(
+      treed = sum(pct),
+      broadleaf = sum(pct[type %in% 'Deciduous']),
+      untyped = sum(pct[is.na(type)])
+    ),
+    by = row
+  ]
+  stand[st$row, ] <- pmin(as.matrix(st[, .(treed, broadleaf, untyped)]) / 100, 1)
   m <- m[model_species %in% species, .(share = sum(pct) / 100), by = .(row, model_species)]
   share <- matrix(0, nrow(tab), length(species), dimnames = list(NULL, species))
   share[cbind(m$row, match(m$model_species, species))] <- m$share
@@ -204,10 +228,12 @@ vri_polygon_values <- function(tab, crosswalk, species) {
   cc <- as.numeric(tab$CROWN_CLOSURE)
   crown <- share * cc / 100
   crown[!treed, ] <- 0
+  stand[!treed, ] <- 0
   proj <- as.integer(format(as.Date(tab$PROJECTED_DATE), '%Y'))
   list(
     FEATURE_ID = tab$FEATURE_ID,
     values = cbind(share, crown),
+    stand = stand,
     ref_year = as.integer(tab$REFERENCE_YEAR),
     origin = proj - as.integer(tab$PROJ_AGE_1)
   )
@@ -232,12 +258,20 @@ vri_polygon_values <- function(tab, crosswalk, species) {
 #'   of any kind is a harvest (a cut burned since is left out), as the species layers do. With
 #'   `harvest_ages`, also writes `harvest_class_age_cell_<class>` and
 #'   `harvest_class_age_<class>`: the mean years since harvest of that class's cells, over the
-#'   same cell or window (missing where the class has no cells). Also writes
+#'   same cell or window (missing where the class has no cells). With `stand_values`, also
+#'   writes `stand_share_cell_<value>` and `stand_share_<value>` the same way: `treed`, the
+#'   share of the cells with VRI that are standing treed forest (every species, modelled or
+#'   not; regenerating cells count 0), the total the species shares are part of; and
+#'   `broadleaf_regrown`, the mean broadleaf share of the stand (crosswalk type "Deciduous")
+#'   in the cells with VRI that have regrown after their last harvest (class `regrown`;
+#'   missing where there are none). Also writes
 #'   `species_summary_<year>.csv`: how many 30 m cells
 #'   took each release, were regenerating (by type) or standing after an event, had no VRI
 #'   polygon, and the cells where a release "as of" the very year of the next event would
 #'   have been used had that release been allowed (`edge_*`): how many, how many of those
-#'   would get other values, and the mean share of the stand that would change.
+#'   would get other values, and the mean share of the stand that would change; with
+#'   `broadleaf_regrown`, also the regrown cells with VRI and the mean share of their stands
+#'   in codes with no type (counted neither broadleaf nor not).
 #' @param grids list. For each release, its files from [vri_release_grid()] (ID raster and
 #'   polygon table), in the order of `asof`.
 #' @param asof integer. The year each release shows (see [vri_releases()]), increasing.
@@ -260,6 +294,7 @@ vri_polygon_values <- function(tab, crosswalk, species) {
 #'   "regen_last", "regrown_last", or none.
 #' @param harvest_ages character. Harvest classes (as above) whose mean years since harvest to
 #'   build, or none.
+#' @param stand_values character. Any of "treed", "broadleaf_regrown" (see above), or none.
 #' @return character. Files written.
 #' @author Julie W. Turner
 #' @export
@@ -277,11 +312,22 @@ build_species_year <- function(
   out_dir,
   margin = NULL,
   harvest_classes = character(),
-  harvest_ages = character()
+  harvest_ages = character(),
+  stand_values = character()
 ) {
   stopifnot(length(year) == 1, length(grids) == length(asof), length(grids) > 0)
   harvest_classes <- sort(unique(harvest_classes))
   harvest_ages <- sort(unique(harvest_ages))
+  stand_values <- sort(unique(stand_values))
+  bad_sv <- setdiff(stand_values, c('broadleaf_regrown', 'treed'))
+  if (length(bad_sv)) {
+    stop(
+      'build_species_year(): stand_values must be among broadleaf_regrown, treed; got ',
+      paste(bad_sv, collapse = ', '),
+      call. = FALSE
+    )
+  }
+  bl <- 'broadleaf_regrown' %in% stand_values
   known <- c('regen', 'regrown', 'regen_last', 'regrown_last')
   if (length(setdiff(c(harvest_classes, harvest_ages), known))) {
     stop(
@@ -340,7 +386,7 @@ build_species_year <- function(
   data.table::setkey(lst, k)
   # each cell's last harvest, whatever came after it (salvage harvests included)
   lsth <- data.table::data.table(k = integer(), last_year = integer())
-  if (any(c('regen', 'regrown') %in% hk) && !is.null(events) && nrow(events)) {
+  if ((any(c('regen', 'regrown') %in% hk) || bl) && !is.null(events) && nrow(events)) {
     lh <- events[type == 'harvest' & year <= yr, .(last_year = max(year)), by = cell]
     lsth <- lh[, .(k = fine_index(cell, fine, margin), last_year = as.integer(last_year))][
       !is.na(k)
@@ -362,6 +408,12 @@ build_species_year <- function(
   )
   if (H) {
     outs$harvest <- terra::rast(coarse, nlyrs = length(h_lyr) + 1)
+  }
+  # standing treed cells over cells with VRI; broadleaf over regrown cells with VRI (sums and
+  # counts, divided when written, as the harvest ages)
+  s_lyr <- c('treed_sum', 'vri', 'bl_sum', 'regrown_vri')
+  if (length(stand_values)) {
+    outs$stand <- terra::rast(coarse, nlyrs = length(s_lyr) + 1)
   }
   tmps <- purrr::map_chr(outs, function(o) tempfile(fileext = '.tif'))
   on.exit(unlink(tmps), add = TRUE)
@@ -396,6 +448,9 @@ build_species_year <- function(
     # cells by their last harvest, whatever came after it (the regen and regrown classes)
     tally <- c(tally, regen_harvest_any = 0, regrown_harvest_any = 0)
   }
+  if (bl) {
+    tally <- c(tally, regrown_vri = 0, regrown_untyped_sum = 0)
+  }
 
   for (i in seq_len(terra::nrow(coarse))) {
     r0 <- (i - 1) * f + 1
@@ -413,6 +468,7 @@ build_species_year <- function(
     idv <- purrr::map(ids, function(r) terra::readValues(r, r0, nr, 1, nc))
 
     vals <- matrix(NA_real_, n, 2 * S)
+    stv <- matrix(NA_real_, n, 3)
     ref <- origin <- rep(NA_integer_, n)
     lookup <- function(r, sel) {
       match(idv[[r]][sel], polys[[r]]$FEATURE_ID)
@@ -424,6 +480,7 @@ build_species_year <- function(
       }
       m <- lookup(r, sel)
       vals[sel, ] <- polys[[r]]$values[m, , drop = FALSE]
+      stv[sel, ] <- polys[[r]]$stand[m, , drop = FALSE]
       ref[sel] <- polys[[r]]$ref_year[m]
       origin[sel] <- polys[[r]]$origin[m]
       tally[paste0('release_asof_', asof[r])] <- tally[paste0('release_asof_', asof[r])] +
@@ -450,11 +507,12 @@ build_species_year <- function(
     cut <- inside & !is.na(type) & type == 'harvest' & !survived
     regrown <- cut & !regenerating
     vals[zero, ] <- 0
-    if (H) {
+    stv[zero, ] <- 0
+    if (H || bl) {
       # each class's cells (0/1) and their years since harvest
       cls <- list(regen_last = cut & regenerating, regrown_last = regrown)
       yrs <- list(regen_last = yr - last, regrown_last = yr - last)
-      if (any_harvest) {
+      if (any_harvest || bl) {
         # by the last harvest, whatever came after it; uncut patches as above
         lh <- rep(NA_integer_, n)
         bh <- band(lsth)
@@ -471,9 +529,13 @@ build_species_year <- function(
         cls$regen <- regen_any
         cls$regrown <- cut_any & !regen_any
         yrs$regen <- yrs$regrown <- yr - lh
-        tally['regen_harvest_any'] <- tally['regen_harvest_any'] + sum(cls$regen)
-        tally['regrown_harvest_any'] <- tally['regrown_harvest_any'] + sum(cls$regrown)
+        if (any_harvest) {
+          tally['regen_harvest_any'] <- tally['regen_harvest_any'] + sum(cls$regen)
+          tally['regrown_harvest_any'] <- tally['regrown_harvest_any'] + sum(cls$regrown)
+        }
       }
+    }
+    if (H) {
       hx <- do.call(cbind, lapply(hk, function(k) cls[[k]] * 1))
       if (length(harvest_ages)) {
         ages <- do.call(
@@ -483,6 +545,17 @@ build_species_year <- function(
           })
         )
         hx <- cbind(hx, ages)
+      }
+    }
+
+    if (length(stand_values)) {
+      has <- !is.na(stv[, 1])
+      tv <- ifelse(has, stv[, 1], 0)
+      rv <- if (bl) cls$regrown & has else rep(FALSE, n)
+      sx <- cbind(tv, has * 1, ifelse(rv, stv[, 2], 0), rv * 1)
+      if (bl) {
+        tally['regrown_vri'] <- tally['regrown_vri'] + sum(rv)
+        tally['regrown_untyped_sum'] <- tally['regrown_untyped_sum'] + sum(stv[rv, 3])
       }
     }
 
@@ -515,9 +588,10 @@ build_species_year <- function(
         v,
         share = vals[, seq_len(S), drop = FALSE],
         crown = vals[, S + seq_len(S), drop = FALSE],
-        harvest = hx
+        harvest = hx,
+        stand = sx
       )
-      ok <- if (v == 'harvest') inside else !is.na(x[, 1])
+      ok <- if (v %in% c('harvest', 'stand')) inside else !is.na(x[, 1])
       cnt <- tabulate(col[ok], nbins = ncc)
       sums <- matrix(0, ncc, ncol(x))
       if (any(ok)) {
@@ -537,10 +611,21 @@ build_species_year <- function(
   files <- character()
   for (v in names(outs)) {
     p1 <- terra::rast(tmps[[v]])
-    lyr <- if (v == 'harvest') h_lyr else species
+    lyr <- switch(v, harvest = h_lyr, stand = s_lyr, species)
     names(p1) <- c(lyr, 'n')
     # the layers to write: (raster, file stem, class or species)
     pieces <- function(p) {
+      if (v == 'stand') {
+        # ratios of sums: share of cells with VRI that are treed; mean broadleaf share of the
+        # regrown cells with VRI
+        num <- c(treed = 'treed_sum', broadleaf_regrown = 'bl_sum')
+        den <- c(treed = 'vri', broadleaf_regrown = 'regrown_vri')
+        return(lapply(stand_values, function(k) {
+          a <- terra::ifel(p[[den[[k]]]] > 0, p[[num[[k]]]] / p[[den[[k]]]], NA)
+          names(a) <- k
+          list(r = a, stem = 'stand_share', lyr = k)
+        }))
+      }
       if (v != 'harvest') {
         return(lapply(species, function(s) list(r = p[[s]], stem = paste0('species_', v), lyr = s)))
       }
@@ -579,6 +664,12 @@ build_species_year <- function(
   summ <- data.table::data.table(year = yr, t(tally))
   summ[, edge_mean_change := if (edge_cells > 0) edge_change_sum / edge_cells else NA_real_]
   summ[, edge_change_sum := NULL]
+  if (bl) {
+    summ[,
+      regrown_untyped_mean := if (regrown_vri > 0) regrown_untyped_sum / regrown_vri else NA_real_
+    ]
+    summ[, regrown_untyped_sum := NULL]
+  }
   sfile <- file.path(out_dir, sprintf('species_summary_%d.csv', yr))
   data.table::fwrite(summ, sfile)
   c(files, sfile)

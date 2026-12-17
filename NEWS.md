@@ -1,5 +1,14 @@
 # hsaCEtool 0.0.0.9000
 
+- Stand values from VRI (layer-table builds `stand_share`, `stand_share_cell`), built in the
+  species pass: `treed`, the share of cells with VRI that are standing treed forest (every
+  species, modelled or not; regenerating cells 0), the total the species shares are part of;
+  and `broadleaf_regrown`, the mean broadleaf share of the stand in cuts that have regrown
+  (class `regrown`), missing where there are none. Broadleaf = species crosswalk codes of
+  `type` "Deciduous" (new optional column); codes with no type count as neither, and
+  `species_summary_<year>.csv` gives their mean share in regrown stands
+  (`regrown_untyped_mean`). Other projects: nothing changes unless they add these rows.
+
 - `upload_models()` sends only the zips that changed: the fit zip when the fit changed, the
   coefficient zip when its tables or fill rules changed. A model whose fit is unchanged is no
   longer read or zipped again (a fit can be several GB), and its fit zip on Drive keeps its

@@ -324,7 +324,9 @@ check_config <- function(cfg) {
       'harvest_class',
       'harvest_class_cell',
       'harvest_class_age',
-      'harvest_class_age_cell'
+      'harvest_class_age_cell',
+      'stand_share',
+      'stand_share_cell'
     )
     built <- cfg$layers[!is.na(build)]
     bad <- built[!build %in% builds]$name
