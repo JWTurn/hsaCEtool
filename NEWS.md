@@ -1,5 +1,13 @@
 # hsaCEtool 0.0.0.9000
 
+- The fire history reads NBAC's 20261027 release (`NBAC_1972to2026_20261027.zip`, 1972-2026)
+  by default. NRCan moved the 20260513 release, which the inputs table named, to
+  <https://cwfis.cfs.nrcan.gc.ca/downloads/nbac/archive/>, so its old address answers 404 and a
+  fresh download failed. A cache that already holds the 20260513 shapefile is not reused: the
+  next run downloads the new release, and the fire layers change with it. To keep 20260513, set
+  `landscape: fire: nbac: url` to
+  `https://cwfis.cfs.nrcan.gc.ca/downloads/nbac/archive/NBAC_1972to2025_20260513_shp.zip`, with
+  `target_file: NBAC_merged_1972_to_2025_20260513.shp`.
 - `upload_models()` sends only the zips that changed: the fit zip when the fit changed, the
   coefficient zip when its tables or fill rules changed. A model whose fit is unchanged is no
   longer read or zipped again (a fit can be several GB), and its fit zip on Drive keeps its
